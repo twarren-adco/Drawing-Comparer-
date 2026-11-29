@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ADCO Drawing Comparer</title>
+  <link rel="icon" href="adco-logo.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap bar-inner">
+    <img src="adco-logo-white.png" alt="ADCO" class="logo">
+    <div>
+      <h1>Drawing comparer</h1>
+      <p>Compare a superseded drawing pack against a consultant's revised pack and issue an ADCO report.</p>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <ol class="steps" id="steps">
+    <li data-step="1" class="active">Upload packs</li>
+    <li data-step="2">Check sheet matching</li>
+    <li data-step="3">Compare</li>
+    <li data-step="4">Report</li>
+  </ol>
+
+  <div id="ai-banner" class="banner hidden"></div>
+
+  <!-- Step 1 -->
+  <section id="step1" class="card">
+    <h2>Project details</h2>
+    <div class="grid">
+      <label>Project name<input name="project_name" placeholder="e.g. Riverside Health Precinct"></label>
+      <label>Project number<input name="project_number" placeholder="e.g. 4120"></label>
+      <label>Consultant<input name="consultant" placeholder="e.g. Architect or engineer"></label>
+      <label>Discipline
+        <select name="discipline">
+          <option>Architectural</option><option>Structural</option><option>Civil</option>
+          <option>Mechanical</option><option>Electrical</option><option>Hydraulic</option>
+          <option>Fire</option><option>Landscape</option><option>Multi-discipline</option>
+        </select>
+      </label>
+      <label>Superseded pack reference<input name="old_pack_ref" placeholder="e.g. Tender issue, Rev C"></label>
+      <label>Revised pack reference<input name="new_pack_ref" placeholder="e.g. For construction, Rev D"></label>
+      <label>Prepared by<input name="prepared_by" placeholder="Your name"></label>
+      <label>Report reference<input name="report_ref" placeholder="e.g. 4120-DM-RPT-001"></label>
+    </div>
+
+    <div class="drops">
+      <div class="drop" id="drop-old" data-pack="old">
+        <div class="drop-tag grey">Superseded</div>
+        <h3>Superseded drawing pack</h3>
+        <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
+        <input type="file" accept="application/pdf,.pdf" multiple hidden>
+        <ul class="files"></ul>
+      </div>
+      <div class="drop" id="drop-new" data-pack="new">
+        <div class="drop-tag blue">Revised</div>
+        <h3>Revised drawing pack</h3>
+        <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
+        <input type="file" accept="application/pdf,.pdf" multiple hidden>
+        <ul class="files"></ul>
+      </div>
+    </div>
+    <p class="hint">Packs can be one combined PDF or one PDF per sheet. Sheets are matched by the drawing number in the title block.
+      Confidential information is not permitted in this tool under the ADCO AI Acceptable Use Policy; check the
+      Approved AI Tools Register if you are unsure how the drawings are classified.</p>
+    <div class="actions">
+      <button id="btn-upload" class="primary" disabled>Read packs</button>
+    </div>
+  </section>
+
+  <!-- Step 2 -->
+  <section id="step2" class="card hidden">
+    <div class="row-head">
+      <h2>Check sheet matching</h2>
+      <div class="legend"><span class="pill ok">Matched</span><span class="pill new">New</span><span class="pill gone">Withdrawn</span></div>
+    </div>
+    <p class="hint">Confirm each superseded sheet is paired with the right revised sheet. Change a pairing with the drop-down lists, and correct any drawing number or revision that was read incorrectly.</p>
+    <div class="table-wrap">
+      <table id="pair-table">
+        <thead><tr><th></th><th>Superseded sheet</th><th></th><th>Revised sheet</th><th>Basis</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="actions">
+      <button id="btn-reset" class="secondary">Start again</button>
+      <button id="btn-run" class="primary">Run comparison</button>
+    </div>
+  </section>
+
+  <!-- Step 3 -->
+  <section id="step3" class="card hidden">
+    <h2 id="progress-title">Comparing drawings</h2>
+    <div class="progress"><div id="progress-bar"></div></div>
+    <p id="progress-stage" class="hint"></p>
+    <pre id="log" class="log"></pre>
+  </section>
+
+  <!-- Step 4 -->
+  <section id="step4" class="hidden">
+    <div class="card">
+      <div class="row-head">
+        <h2>Comparison complete</h2>
+        <div class="actions tight">
+          <a id="dl-docx" class="primary btn" href="#">Download report (Word)</a>
+          <a id="dl-pdf" class="secondary btn hidden" href="#">Download report (PDF)</a>
+          <button id="btn-new" class="secondary">New comparison</button>
+        </div>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div id="exec" class="exec"></div>
+    </div>
+    <div id="sheets"></div>
+  </section>
+
+  <section id="error" class="card error hidden">
+    <h2>Something went wrong</h2>
+    <p id="error-msg"></p>
+    <button class="secondary" onclick="location.reload()">Start again</button>
+  </section>
+</main>
+
+<footer class="wrap foot">ADCO | Builder of Choice | AI-assisted review: verify high significance changes against the drawings.</footer>
+<script src="app.js"></script>
+</body>
+</html>
