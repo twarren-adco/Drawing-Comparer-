@@ -167,15 +167,15 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
       <div class="drop" id="drop-old" data-pack="old">
         <span class="tag">Superseded</span>
         <h3>Superseded drawings</h3>
-        <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
-        <input id="in-old" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <p>Drop PDF or zip files here or <button type="button" class="link">browse</button></p>
+        <input id="in-old" type="file" accept="application/pdf,.pdf,application/zip,application/x-zip-compressed,.zip" multiple hidden>
         <ul class="files"></ul>
       </div>
       <div class="drop" id="drop-new" data-pack="new">
         <span class="tag rev">Revised</span>
         <h3>Revised drawings</h3>
-        <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
-        <input id="in-new" type="file" accept="application/pdf,.pdf" multiple hidden>
+        <p>Drop PDF or zip files here or <button type="button" class="link">browse</button></p>
+        <input id="in-new" type="file" accept="application/pdf,.pdf,application/zip,application/x-zip-compressed,.zip" multiple hidden>
         <ul class="files"></ul>
       </div>
     </div>
@@ -248,6 +248,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script>
 "use strict";
 const LOGO_BLUE_B64 = "__LOGO_BLUE_B64__";
@@ -298,13 +299,41 @@ for (const drop of $$(".drop")) {
   ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
   drop.addEventListener("drop", (e) => addFiles(pack, e.dataTransfer.files));
 }
-function addFiles(pack, list) {
-  for (const f of list) {
-    if (!/\.pdf$/i.test(f.name) && f.type !== "application/pdf") continue;
-    if (!S.files[pack].some((x) => x.name === f.name && x.size === f.size)) S.files[pack].push(f);
+const isPdf = (name, type) => /\.pdf$/i.test(name) || type === "application/pdf";
+const isZip = (name, type) => /\.zip$/i.test(name) || /zip/.test(type || "");
+// Pull every PDF out of a zip, including PDFs in folders and in zips inside the zip.
+async function pdfsFromZip(blob, zipName, depth = 0) {
+  const out = [];
+  if (depth > 3) return out;
+  const zip = await JSZip.loadAsync(blob);
+  for (const entry of Object.values(zip.files)) {
+    if (entry.dir || /(^|\/)(__MACOSX|\.)/.test(entry.name)) continue;
+    const base = entry.name.split("/").pop();
+    if (isPdf(entry.name)) out.push(new File([await entry.async("blob")], `${zipName} › ${entry.name}`, { type: "application/pdf" }));
+    else if (isZip(entry.name)) out.push(...await pdfsFromZip(await entry.async("blob"), `${zipName} › ${base}`, depth + 1));
   }
+  return out;
+}
+async function addFiles(pack, list) {
+  const drop = $(`#drop-${pack}`), status = $("p", drop);
+  const incoming = [...list], skipped = [];
+  for (const f of incoming) {
+    if (isZip(f.name, f.type)) {
+      status.textContent = `Unzipping ${f.name}…`;
+      try {
+        const pdfs = await pdfsFromZip(f, f.name);
+        if (!pdfs.length) skipped.push(`${f.name} (no PDFs inside)`);
+        for (const p of pdfs) if (!S.files[pack].some((x) => x.name === p.name && x.size === p.size)) S.files[pack].push(p);
+      } catch (e) { skipped.push(`${f.name} (could not be opened as a zip)`); }
+    } else if (isPdf(f.name, f.type)) {
+      if (!S.files[pack].some((x) => x.name === f.name && x.size === f.size)) S.files[pack].push(f);
+    } else skipped.push(f.name);
+  }
+  status.innerHTML = 'Drop PDF or zip files here or <button type="button" class="link">browse</button>';
+  $(".link", status).addEventListener("click", () => $("input", drop).click());
   S.files[pack].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   renderFiles(pack);
+  if (skipped.length) { const n = document.createElement("li"); n.className = "hint"; n.textContent = `Skipped: ${skipped.join(", ")}`; $(".files", drop).prepend(n); }
 }
 function renderFiles(pack) {
   const drop = $(`#drop-${pack}`), ul = $(".files", drop);
