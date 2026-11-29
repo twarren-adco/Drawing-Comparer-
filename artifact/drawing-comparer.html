@@ -119,7 +119,7 @@ summary .rv { color: var(--muted); font-size: 13px; }
 .body { padding: 0 18px 18px; }
 .body h4 { margin: 16px 0 8px; color: var(--blue-ink); }
 .overlay { width: 100%; background: #fff; border: 1px solid var(--line); border-radius: 4px; cursor: zoom-in; }
-.crops { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+.crops { display: grid; grid-template-columns: 1fr; gap: 16px; }
 .crops figure { margin: 0; min-width: 0; }
 .crops figcaption { font-size: 12px; font-weight: bold; color: var(--muted); margin-bottom: 4px; }
 .crops img { width: 100%; background: #fff; border: 1px solid var(--line); cursor: zoom-in; }
@@ -224,7 +224,8 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
       <div class="head-row">
         <h2>Comparison complete</h2>
         <div class="actions" style="margin-top:0">
-          <button id="b-docx" class="btn">Download report (Word)</button>
+          <button id="b-pdf" class="btn">Download report (PDF)</button>
+          <button id="b-docx" class="btn ghost">Word (editable)</button>
           <button id="b-new" class="btn ghost">New comparison</button>
         </div>
       </div>
@@ -250,6 +251,8 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script>
 "use strict";
 const LOGO_BLUE_B64 = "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";
@@ -805,8 +808,8 @@ function findRegions(rem, add, W, H, maxRegions) {
 
 // Exact text differences between two sheets.
 function textChanges(oldLines, newLines, oW, oH, nW, nH, limit = 400) {
-  const O = oldLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / oW, y: (l.y0 + l.y1) / 2 / oH }));
-  const N = newLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / nW, y: (l.y0 + l.y1) / 2 / nH }));
+  const O = oldLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / oW, y: (l.y0 + l.y1) / 2 / oH, b: [l.x0 / oW, l.y0 / oH, l.x1 / oW, l.y1 / oH] }));
+  const N = newLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / nW, y: (l.y0 + l.y1) / 2 / nH, b: [l.x0 / nW, l.y0 / nH, l.x1 / nW, l.y1 / nH] }));
   const count = (arr) => arr.reduce((m, l) => m.set(l.t, (m.get(l.t) || 0) + 1), new Map());
   const oc = count(O), nc = count(N), oc2 = new Map(oc), nc2 = new Map(nc);
   const removed = [], added = [];
@@ -820,55 +823,119 @@ function textChanges(oldLines, newLines, oW, oH, nW, nH, limit = 400) {
   for (const r of removed) {
     let best = -1, bs = 0;
     added.forEach((a, j) => { if (usedA.has(j)) return; const d = Math.hypot(r.x - a.x, r.y - a.y); if (d > 0.03) return; const s = sim(r.t, a.t); const score = s + (d < 0.005 ? 0.5 : 0); if (score > bs && (s > 0.3 || d < 0.005)) { best = j; bs = score; } });
-    if (best >= 0) { usedA.add(best); out.push({ type: "modified", previous: r.t, revised: added[best].t, x: r.x, y: r.y }); }
-    else out.push({ type: "removed", previous: r.t, revised: "", x: r.x, y: r.y });
+    if (best >= 0) { usedA.add(best); out.push({ type: "modified", previous: r.t, revised: added[best].t, x: r.x, y: r.y, boxes: [r.b, added[best].b] }); }
+    else out.push({ type: "removed", previous: r.t, revised: "", x: r.x, y: r.y, boxes: [r.b] });
   }
-  added.forEach((a, j) => { if (!usedA.has(j)) out.push({ type: "added", previous: "", revised: a.t, x: a.x, y: a.y }); });
+  added.forEach((a, j) => { if (!usedA.has(j)) out.push({ type: "added", previous: "", revised: a.t, x: a.x, y: a.y, boxes: [a.b] }); });
   const byText = new Map(); for (const l of N) (byText.get(l.t) || byText.set(l.t, []).get(l.t)).push(l);
   for (const l of O) {
     const c = byText.get(l.t); if (!c?.length) continue;
     let k = 0, bd = 9; c.forEach((p, i) => { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < bd) { bd = d; k = i; } });
     const to = c.splice(k, 1)[0];
-    if (bd > 0.004 && bd < 0.25 && l.t.length > 1) out.push({ type: "relocated", previous: l.t, revised: l.t, x: l.x, y: l.y, to_x: to.x, to_y: to.y });
+    if (bd > 0.004 && bd < 0.25 && l.t.length > 1) out.push({ type: "relocated", previous: l.t, revised: l.t, x: l.x, y: l.y, to_x: to.x, to_y: to.y, from: l.b, to: to.b });
   }
   out.sort((a, b) => (Math.round(a.y * 100) - Math.round(b.y * 100)) || (a.x - b.x));
   return out.slice(0, limit);
 }
 
-function drawLabel(ctx, text, x, y, size, fg, bg) {
-  ctx.font = `bold ${size}px Arial, sans-serif`;
-  if (bg) { const w = ctx.measureText(text).width; ctx.fillStyle = bg; ctx.fillRect(x - 4, y - size - 2, w + 8, size + 8); }
-  ctx.fillStyle = fg; ctx.fillText(text, x, y);
+// Overlay colours: red = added, green = removed, pink = moved, grey = unchanged.
+const COL = { add: [220, 30, 45], rem: [0, 150, 70], move: [230, 70, 180], box: [0, 71, 187] };
+const css = (c) => `rgb(${c.join(",")})`;
+async function snap(canvas, q = 0.92) { return { blob: await toBlob(canvas, "image/jpeg", q), w: canvas.width, h: canvas.height }; }
+
+// Find linework or text that has moved inside a region: the removed ink, shifted, lands on the added ink.
+function detectMoves(rem, add, W, H, regions, tc) {
+  const movR = new Uint8Array(W * H), movA = new Uint8Array(W * H);
+  // Text that was changed (not just moved) must stay red and green, so keep it out of the move search.
+  const excl = new Uint8Array(W * H), pad = Math.max(3, Math.round(W / 800));
+  for (const c of tc) for (const b of c.boxes || []) {
+    const bx0 = Math.max(0, Math.floor(b[0] * W) - pad), by0 = Math.max(0, Math.floor(b[1] * H) - pad), bx1 = Math.min(W, Math.ceil(b[2] * W) + pad), by1 = Math.min(H, Math.ceil(b[3] * H) + pad);
+    for (let y = by0; y < by1; y++) excl.fill(1, y * W + bx0, y * W + bx1);
+  }
+  for (const r of regions) {
+    const x0 = Math.floor(r.x0 * W), y0 = Math.floor(r.y0 * H), x1 = Math.min(W, Math.ceil(r.x1 * W)), y1 = Math.min(H, Math.ceil(r.y1 * H));
+    const w = x1 - x0, h = y1 - y0; if (w < 8 || h < 8) continue;
+    const cr = new Float32Array(w), ca = new Float32Array(w), rr = new Float32Array(h), ra = new Float32Array(h);
+    const A = new Uint8Array(w * h), Rm = new Uint8Array(w * h);
+    let nr = 0, na = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y0 + y) * W + x0 + x;
+      if (excl[i]) continue;
+      if (rem[i]) { cr[x]++; rr[y]++; nr++; Rm[y * w + x] = 1; }
+      if (add[i]) { ca[x]++; ra[y]++; na++; A[y * w + x] = 1; }
+    }
+    if (nr < 25 || na < 25) continue;
+    const best1D = (p, q, n) => { const R = Math.floor(n * 0.6); let bs = -1, bd = 0;
+      for (let d = -R; d <= R; d++) { let s = 0; for (let i = Math.max(0, -d); i < Math.min(n, n - d); i++) s += p[i] * q[i + d]; if (s > bs) { bs = s; bd = d; } } return bd; };
+    const dx = best1D(cr, ca, w), dy = best1D(rr, ra, h);
+    if (!dx && !dy) continue;
+    const Ad = dilate(A, w, h, 2), Rs = new Uint8Array(w * h);
+    let hit = 0;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!Rm[y * w + x]) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && ny >= 0 && nx < w && ny < h) { Rs[ny * w + nx] = 1; if (Ad[ny * w + nx]) { hit++; movR[(y0 + y) * W + x0 + x] = 1; } }
+    }
+    if (hit / nr < 0.6) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) movR[(y0 + y) * W + x0 + x] = 0; continue; }
+    const Rsd = dilate(Rs, w, h, 2);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (A[y * w + x] && Rsd[y * w + x]) movA[(y0 + y) * W + x0 + x] = 1;
+    r.moved = true;
+  }
+  // Text the PDF says has only moved: colour its old and new positions as moved.
+  const paint = (b, src, dst) => { if (!b) return;
+    const bx0 = Math.max(0, Math.floor(b[0] * W) - pad), by0 = Math.max(0, Math.floor(b[1] * H) - pad), bx1 = Math.min(W, Math.ceil(b[2] * W) + pad), by1 = Math.min(H, Math.ceil(b[3] * H) + pad);
+    for (let y = by0; y < by1; y++) for (let x = bx0; x < bx1; x++) { const i = y * W + x; if (src[i] && !excl[i]) dst[i] = 1; } };
+  for (const c of tc) if (c.type === "relocated") { paint(c.from, rem, movR); paint(c.to, add, movA); }
+  return { movR, movA };
 }
+
+function drawLegend(ctx, W) {
+  const fs = Math.max(16, Math.round(W / 95)), pad = Math.round(fs * 0.6), sw = Math.round(fs * 1.6);
+  const items = [["Added", COL.add], ["Removed", COL.rem], ["Moved", COL.move], ["Unchanged", [120, 120, 120]], ["Change region", COL.box]];
+  ctx.font = `bold ${fs}px Arial, sans-serif`;
+  const widths = items.map(([t]) => ctx.measureText(t).width);
+  const boxW = pad * 2 + items.reduce((a, _, i) => a + sw + pad * 0.6 + widths[i] + pad * 1.6, 0), boxH = fs + pad * 2;
+  const x0 = pad * 2, y0 = pad * 2;
+  ctx.fillStyle = "rgba(255,255,255,0.95)"; ctx.fillRect(x0, y0, boxW, boxH);
+  ctx.strokeStyle = "#58595B"; ctx.lineWidth = Math.max(1, fs / 12); ctx.strokeRect(x0, y0, boxW, boxH);
+  let x = x0 + pad;
+  items.forEach(([t, c], i) => {
+    const yMid = y0 + boxH / 2;
+    if (t === "Change region") { ctx.setLineDash([fs / 3, fs / 5]); ctx.strokeStyle = css(c); ctx.lineWidth = Math.max(2, fs / 6); ctx.strokeRect(x, yMid - fs / 2.5, sw, fs / 1.25); ctx.setLineDash([]); }
+    else { ctx.fillStyle = css(c); ctx.fillRect(x, yMid - fs / 4, sw, fs / 2); }
+    x += sw + pad * 0.6;
+    ctx.fillStyle = "#16181D"; ctx.fillText(t, x, yMid + fs * 0.35);
+    x += widths[i] + pad * 1.6;
+  });
+}
+
+// Close-up of one region: superseded (grey frame) beside revised (blue frame), rendered straight from the PDFs.
 async function regionComposite(oPage, nPage, r, shiftPt) {
   const o = pageSize(oPage), n = pageSize(nPage);
   let x0 = r.x0 * o.W, y0 = r.y0 * o.H, x1 = r.x1 * o.W, y1 = r.y1 * o.H;
-  const minSide = Math.max(o.W, o.H) * 0.12;
-  const w = Math.max(x1 - x0, minSide, (y1 - y0) * 0.75), h = Math.max(y1 - y0, minSide * 0.7, (x1 - x0) * 0.45);
+  const minSide = Math.max(o.W, o.H) * 0.10;
+  const w = Math.max(x1 - x0, minSide, (y1 - y0) * 0.9), h = Math.max(y1 - y0, minSide * 0.75, (x1 - x0) * 0.6);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   x0 = Math.min(Math.max(0, cx - w / 2), Math.max(0, o.W - w)); y0 = Math.min(Math.max(0, cy - h / 2), Math.max(0, o.H - h));
   const clipO = { x: x0, y: y0, w: Math.min(w, o.W), h: Math.min(h, o.H) };
   const sx = n.W / o.W, sy = n.H / o.H;
   const clipN = { x: clipO.x * sx - shiftPt[1], y: clipO.y * sy - shiftPt[0], w: clipO.w * sx, h: clipO.h * sy };
-  const scale = Math.min(400 / 72, 1100 / Math.max(clipO.w, clipO.h));
+  const scale = Math.min(450 / 72, 1700 / Math.max(clipO.w, clipO.h));
   const L = await renderPage(oPage, scale, clipO), R = await renderPage(nPage, scale, clipN);
-  const head = 44, gap = 16, out = document.createElement("canvas");
-  out.width = L.width + R.width + gap; out.height = Math.max(L.height, R.height) + head;
+  const gap = 24, bw = 4, out = document.createElement("canvas");
+  out.width = L.width + R.width + gap + bw * 4; out.height = Math.max(L.height, R.height) + bw * 2;
   const ctx = out.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, out.width, out.height);
-  ctx.fillStyle = "#58595B"; ctx.fillRect(0, 0, L.width, head - 6);
-  ctx.fillStyle = "#0047BB"; ctx.fillRect(L.width + gap, 0, R.width, head - 6);
-  drawLabel(ctx, `${r.id}  SUPERSEDED`, 10, 28, 22, "#fff");
-  drawLabel(ctx, `${r.id}  REVISED`, L.width + gap + 10, 28, 22, "#fff");
-  ctx.drawImage(L, 0, head); ctx.drawImage(R, L.width + gap, head);
-  ctx.lineWidth = 2; ctx.strokeStyle = "#58595B"; ctx.strokeRect(1, head + 1, L.width - 2, L.height - 2);
-  ctx.strokeStyle = "#0047BB"; ctx.strokeRect(L.width + gap + 1, head + 1, R.width - 2, R.height - 2);
+  ctx.drawImage(L, bw, bw); ctx.drawImage(R, L.width + gap + bw * 3, bw);
+  ctx.lineWidth = bw;
+  ctx.strokeStyle = "#8A8C8F"; ctx.strokeRect(bw / 2, bw / 2, L.width + bw, L.height + bw);
+  ctx.strokeStyle = "#0047BB"; ctx.strokeRect(L.width + gap + bw * 2.5, bw / 2, R.width + bw, R.height + bw);
   return out;
 }
 
 async function comparePages(oPage, nPage, maxRegions) {
   const o = pageSize(oPage), n = pageSize(nPage);
-  const scale = Math.min(150 / 72, 4200 / Math.max(o.W, o.H));
-  const cO = await renderPage(oPage, scale), cN = await renderPage(nPage, scale);
+  const scale = Math.min(170 / 72, 5200 / Math.max(o.W, o.H));
+  let cO = await renderPage(oPage, scale), cN = await renderPage(nPage, scale);
   const W = cO.width, H = cO.height;
   const a = grayOf(cO, W, H); let b = grayOf(cN, W, H);
   await tick();
@@ -878,73 +945,105 @@ async function comparePages(oPage, nPage, maxRegions) {
   const inkA = new Uint8Array(W * H), inkB = new Uint8Array(W * H);
   for (let i = 0; i < inkA.length; i++) { inkA[i] = a[i] < 200 ? 1 : 0; inkB[i] = b[i] < 200 ? 1 : 0; }
   const tol = Math.max(1, Math.round(scale * 72 / 75));
-  const dA = dilate(inkA, W, H, tol), dB = dilate(inkB, W, H, tol);
+  let dA = dilate(inkA, W, H, tol), dB = dilate(inkB, W, H, tol);
   const rem = new Uint8Array(W * H), add = new Uint8Array(W * H);
-  let nRem = 0, nAdd = 0, inkOld = 0, inkNew = 0;
-  for (let i = 0; i < rem.length; i++) { if (inkA[i]) { inkOld++; if (!dB[i]) { rem[i] = 1; nRem++; } } if (inkB[i]) { inkNew++; if (!dA[i]) { add[i] = 1; nAdd++; } } }
+  let nRem = 0, nAdd = 0;
+  for (let i = 0; i < rem.length; i++) { if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
+  dA = dB = null;
   await tick();
   const regions = findRegions(rem, add, W, H, maxRegions);
   const tc = textChanges(await textLines(oPage), await textLines(nPage), o.W, o.H, n.W, n.H);
   for (const r of regions) r.text_changes = tc.filter((c) => c.x >= r.x0 && c.x <= r.x1 && c.y >= r.y0 && c.y <= r.y1);
-  // Overlay: grey unchanged, red removed, ADCO blue added.
+  const { movR, movA } = detectMoves(rem, add, W, H, regions, tc);
+  await tick();
+  // Overlay: the revised sheet, lightened but anti-aliased so its text stays readable, with changes painted on top.
   const ov = document.createElement("canvas"); ov.width = W; ov.height = H;
   const octx = ov.getContext("2d"), img = octx.createImageData(W, H), px = img.data;
-  const remD = dilate(rem, W, H, 1), addD = dilate(add, W, H, 1);
+  const addD = dilate(add, W, H, 1), remD = dilate(rem, W, H, 1), movD = dilate(movR, W, H, 1), movAD = dilate(movA, W, H, 1);
   for (let i = 0, j = 0; i < inkA.length; i++, j += 4) {
-    let c = [255, 255, 255];
-    if (inkA[i] && inkB[i]) c = [150, 150, 150]; else if (inkA[i] || inkB[i]) c = [195, 195, 195];
-    if (remD[i]) c = [220, 30, 45];
-    if (addD[i]) c = [0, 71, 187];
-    px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; px[j + 3] = 255;
+    let c;
+    if (movD[i] || movAD[i]) c = COL.move;
+    else if (addD[i]) c = COL.add;
+    else if (remD[i]) c = COL.rem;
+    if (c) { px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; }
+    else { const v = 255 - (255 - b[i]) * 0.62; px[j] = px[j + 1] = px[j + 2] = v; }
+    px[j + 3] = 255;
   }
   octx.putImageData(img, 0, 0);
-  const fs = Math.max(18, Math.round(W / 90));
-  octx.lineWidth = Math.max(3, Math.round(W / 900)); octx.strokeStyle = "#EF4062";
-  for (const r of regions) { octx.strokeRect(r.x0 * W, r.y0 * H, (r.x1 - r.x0) * W, (r.y1 - r.y0) * H); drawLabel(octx, r.id, r.x0 * W + 6, r.y0 * H + fs + 4, fs, "#EF4062", "rgba(255,255,255,.85)"); }
-  const shiftPt = [dy / scale, dx / scale];
-  return { regions, tc, overlay: ov, oldCanvas: cO, newCanvas: cN, shiftPt, identical: !nRem && !nAdd && !tc.length };
+  const fs = Math.max(18, Math.round(W / 95));
+  octx.lineWidth = Math.max(3, Math.round(W / 1100)); octx.strokeStyle = css(COL.box); octx.setLineDash([fs / 1.5, fs / 3]);
+  octx.font = `bold ${fs}px Arial, sans-serif`;
+  for (const r of regions) {
+    octx.strokeRect(r.x0 * W, r.y0 * H, (r.x1 - r.x0) * W, (r.y1 - r.y0) * H);
+    const tw = octx.measureText(r.id).width;
+    octx.fillStyle = "rgba(255,255,255,.9)"; octx.fillRect(r.x0 * W + 4, r.y0 * H + 4, tw + 10, fs + 8);
+    octx.fillStyle = css(COL.box); octx.fillText(r.id, r.x0 * W + 9, r.y0 * H + fs + 6);
+  }
+  octx.setLineDash([]);
+  drawLegend(octx, W);
+  const out = { regions, tc, shiftPt: [dy / scale, dx / scale], identical: !nRem && !nAdd && !tc.length,
+    overlay: await snap(ov, 0.92), oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
+  cO = cN = null;
+  return out;
+}
+async function shrink(canvas, edge) {
+  const s = Math.min(1, edge / Math.max(canvas.width, canvas.height));
+  if (s === 1) return canvas;
+  const c = document.createElement("canvas"); c.width = Math.round(canvas.width * s); c.height = Math.round(canvas.height * s);
+  const ctx = c.getContext("2d"); ctx.imageSmoothingQuality = "high"; ctx.drawImage(canvas, 0, 0, c.width, c.height);
+  return c;
 }
 
 // ------------------------------------------------------------------ Claude review
 const CATEGORIES = ["Dimension", "Level / RL", "Setout / gridline", "Geometry / layout", "Structure", "Services", "Architectural element", "Door / window / opening", "Finish / material", "Note / specification", "Annotation / tag", "Title block / revision", "Other"];
-const IMPACTS = ["Cost", "Programme", "Design coordination", "Buildability", "Safety", "Compliance", "Trade package scope"];
-const REVIEW_RULES = `You are a senior design manager at ADCO, a construction company, reviewing a consultant's revised drawing against the superseded issue. Project teams, estimators and trade partners rely on this review, so it must be exact and complete.
+const COST = ["Additional cost", "Cost saving", "No cost impact", "Unclear"];
+const PHYSICAL = ["Dimension", "Level / RL", "Setout / gridline", "Geometry / layout", "Services", "Architectural element", "Door / window / opening", "Finish / material"];
+const REVIEW_RULES = `You are a senior design manager at ADCO, a construction company, reviewing a consultant's revised drawing against the superseded issue. Estimators, project teams and trade partners rely on this review, so it must be exact and complete.
 
 How to work:
-1. Review the superseded sheet in detail first: what it shows, scale, grids, key dimensions, levels, notes and the revision table.
-2. Compare the revised sheet with it. The overlay marks removed linework in red and added linework in blue; grey is unchanged. Boxes R1, R2 and so on are change regions; each has its own close-up image, superseded on the left and revised on the right.
-3. Treat the extracted text differences as ground truth for exact wording and numbers. Quote previous and revised values verbatim (for example "3600" -> "3900").
-4. Report every real change, one entry per distinct change. Include changes the consultant has not clouded and mark them clouded "No". Include title block and revision table updates as Low significance.
+1. First study the superseded sheet in detail (what it shows, grids, dimensions, levels, notes), then compare the revised sheet with it.
+2. The overlay is the revised sheet in grey with changes painted on top: RED = added in the revision, GREEN = removed, PINK = moved (the same item in a new position). Dashed blue boxes R1, R2 and so on are change regions; each has a close-up image with the superseded sheet on the left and the revised sheet on the right.
+3. Treat the extracted text differences as ground truth for exact wording and numbers.
+4. Report every real change, one entry per distinct change, including changes the consultant has not clouded. Include title block and revision table updates.
 5. Ignore rendering noise, a whole-sheet shift, or identical text that has only re-flowed. Do not invent changes you cannot see.
-6. location: grid reference, room or element name, plus the region id, so a reader can find it.
-7. significance: High = likely cost, programme, structural or compliance effect; Medium = coordination or scope effect; Low = annotation, drafting or administrative.
-8. clarifications: questions for the consultant, written as Request for Information (RFI) wording.
+6. description: one or two sentences stating exactly what changed, quoting the previous and revised values verbatim where there are any (for example: Office 01 width dimension changed from 3600 to 3900 as the internal wall moved east).
+7. location: grid reference, room or element, so a reader can find it (do not repeat the region id; it is recorded separately).
+8. cost_impact: "Additional cost" if the change adds scope, material, labour or complexity; "Cost saving" if it removes or reduces them; "No cost impact" for annotation, drafting or like-for-like changes; "Unclear" if it cannot be judged from the drawings. cost_note: a few words on why.
+9. coordination: the OTHER disciplines whose design or drawings need checking or coordinating because of this change (for example a moved wall affects Electrical, Mechanical, Hydraulic and Fire services). Empty if none. Choose from the discipline list.
+10. bca_check: "Yes" if the change could affect Building Code of Australia (National Construction Code) compliance, for example fire resistance levels, compartmentation, egress and travel distances, stairs, balustrades, wet areas, energy efficiency (Section J), sound, structure or fire services. bca_note: the clause area to check.
+11. dda_check: "Yes" if the change could affect access for people with a disability (Disability (Access to Premises - Buildings) Standards, AS 1428.1), for example door widths and circulation spaces, ramps and gradients, accessible sanitary facilities, lifts, accessible parking, tactile indicators, switch and outlet heights, signage or luminance contrast. dda_note: what to check.
+12. clarifications: questions for the consultant, written as Request for Information (RFI) wording.
 Write in Australian English, plain active voice, no contractions, sentence case.`;
-
 const REVIEW_SHAPE = `Reply with only one JSON object of this shape:
-{"superseded_review": "what the superseded sheet shows, 3-6 sentences",
- "revision_note": "the consultant's revision table entry for the new revision, verbatim, or empty",
- "summary": "2-4 sentence summary of what changed",
- "overall_significance": "None" | "Low" | "Medium" | "High",
- "changes": [{"region": "R1 or empty", "location": "...", "category": one of ${JSON.stringify(CATEGORIES)},
-   "change_type": "Added" | "Removed" | "Modified" | "Relocated", "description": "...", "previous": "exact previous value or empty",
-   "revised": "exact revised value or empty", "clouded": "Yes" | "No" | "Unclear", "significance": "Low" | "Medium" | "High",
-   "impacts": array of zero or more of ${JSON.stringify(IMPACTS)}, "confidence": "High" | "Medium" | "Low"}],
+{"changes": [{"region": "R1 or empty", "location": "...", "category": one of ${JSON.stringify(CATEGORIES)},
+   "change_type": "Added" | "Removed" | "Modified" | "Moved", "description": "...", "clouded": "Yes" | "No" | "Unclear",
+   "cost_impact": one of ${JSON.stringify(COST)}, "cost_note": "...",
+   "coordination": array of zero or more of ${JSON.stringify(DISCIPLINES.filter((d) => d !== "Other"))},
+   "bca_check": "Yes" | "No", "bca_note": "...", "dda_check": "Yes" | "No", "dda_note": "...", "confidence": "High" | "Medium" | "Low"}],
  "clarifications": ["..."]}`;
+
+// Significance is a fixed rule on the assessed impacts, so every rating can be explained.
+const SIGNIFICANCE_RULE = "High: additional cost or a cost saving, a BCA or DDA check required, or a structural change. Medium: coordination with another discipline required, an unclear cost impact, or a physical change (dimension, level, setout, layout, element, services or finish). Low: notes, tags, title block and other drafting changes with none of the above.";
+function significanceOf(c) {
+  if (c.cost_impact === "Additional cost" || c.cost_impact === "Cost saving" || c.bca_check === "Yes" || c.dda_check === "Yes" || c.category === "Structure") return "High";
+  if (c.coordination.length || c.cost_impact === "Unclear" || PHYSICAL.includes(c.category)) return "Medium";
+  return "Low";
+}
+const SIG_ORDER = { None: 0, Low: 1, Medium: 2, High: 3 };
+function overallOf(changes) { return changes.reduce((m, c) => (SIG_ORDER[c.significance] > SIG_ORDER[m] ? c.significance : m), "None"); }
 
 function fmtTC(c) {
   const p = `(${c.x.toFixed(2)}, ${c.y.toFixed(2)})`;
-  return c.type === "relocated" ? `[relocated] ${JSON.stringify(c.previous)} moved from ${p} to (${c.to_x.toFixed(2)}, ${c.to_y.toFixed(2)})`
+  return c.type === "relocated" ? `[moved] ${JSON.stringify(c.previous)} moved from ${p} to (${c.to_x.toFixed(2)}, ${c.to_y.toFixed(2)})`
     : `[${c.type}] at ${p}: ${JSON.stringify(c.previous)} -> ${JSON.stringify(c.revised)}`;
 }
 async function reviewWithClaude(meta, cmp, crops) {
-  const images = [await toBlob(cmp.oldCanvas), await toBlob(cmp.newCanvas), await toBlob(cmp.overlay)];
-  for (const c of crops) images.push(c.blob);
-  const regionTxt = cmp.regions.map((r) => `${r.id}: x ${r.x0.toFixed(2)}-${r.x1.toFixed(2)}, y ${r.y0.toFixed(2)}-${r.y1.toFixed(2)} of the sheet; removed ink ${r.removed_px} px, added ink ${r.added_px} px`).join("\n") || "None detected.";
+  const images = [cmp.oldFull, cmp.newFull, cmp.overlaySmall, ...crops.map((c) => c.blob)];
+  const regionTxt = cmp.regions.map((r) => `${r.id}: x ${r.x0.toFixed(2)}-${r.x1.toFixed(2)}, y ${r.y0.toFixed(2)}-${r.y1.toFixed(2)} of the sheet; removed ink ${r.removed_px} px, added ink ${r.added_px} px${r.moved ? "; contains moved items" : ""}`).join("\n") || "None detected.";
   const tcTxt = cmp.tc.map(fmtTC).join("\n").slice(0, 60000) || "None (the sheet may be scanned, or no text changed).";
   const prompt = `${REVIEW_RULES}
 
-Drawing ${meta.drawing_no || "(number not read)"} ${meta.title || ""}. Superseded revision ${meta.old_rev || "unknown"}; revised ${meta.new_rev || "unknown"}. Project: ${S.project.project_name || "not stated"}. Discipline: ${meta.discipline || "not stated"}. Consultant: ${meta.consultant || "not stated"}.
+Drawing ${meta.drawing_no || "(number not read)"} ${meta.title || ""}, ${meta.discipline || "discipline not stated"}${meta.consultant ? ", by " + meta.consultant : ""}. Superseded revision ${meta.old_rev || "unknown"}; revised ${meta.new_rev || "unknown"}. Project: ${S.project.project_name || "not stated"}.
 
 Images, in order: 1 = superseded sheet (full), 2 = revised sheet (full), 3 = change overlay, then one close-up per region in this order: ${crops.map((c) => c.id).join(", ") || "none"}.
 
@@ -955,7 +1054,7 @@ Extracted text differences (exact, from the PDF text layer):
 ${tcTxt}
 
 ${REVIEW_SHAPE}`;
-  return normaliseReview(await callClaude(prompt, images));
+  return normaliseReview(await callClaude(prompt, images), meta.discipline);
 }
 async function callClaude(prompt, images, tier = "complex") {
   try { return await S.sample.json(prompt, { images, modelTier: tier }); }
@@ -965,49 +1064,51 @@ async function callClaude(prompt, images, tier = "complex") {
   }
 }
 function pick(v, allowed, dflt) { return allowed.includes(v) ? v : dflt; }
-function normaliseReview(r) {
+function normaliseReview(r, ownDiscipline) {
   r = r && typeof r === "object" ? r : {};
-  const changes = Array.isArray(r.changes) ? r.changes : [];
-  return {
-    superseded_review: String(r.superseded_review || ""), revision_note: String(r.revision_note || ""), summary: String(r.summary || ""),
-    overall_significance: pick(r.overall_significance, ["None", "Low", "Medium", "High"], changes.length ? "Medium" : "None"),
-    changes: changes.filter((c) => c && typeof c === "object").map((c) => ({
-      region: String(c.region || ""), location: String(c.location || ""), category: pick(c.category, CATEGORIES, "Other"),
-      change_type: pick(c.change_type, ["Added", "Removed", "Modified", "Relocated"], "Modified"), description: String(c.description || ""),
-      previous: String(c.previous ?? ""), revised: String(c.revised ?? ""), clouded: pick(c.clouded, ["Yes", "No", "Unclear"], "Unclear"),
-      significance: pick(c.significance, ["Low", "Medium", "High"], "Medium"),
-      impacts: (Array.isArray(c.impacts) ? c.impacts : []).filter((i) => IMPACTS.includes(i)), confidence: pick(c.confidence, ["High", "Medium", "Low"], "Medium"),
-    })),
-    clarifications: (Array.isArray(r.clarifications) ? r.clarifications : []).map(String),
-  };
+  const changes = (Array.isArray(r.changes) ? r.changes : []).filter((c) => c && typeof c === "object").map((c) => {
+    const ch = {
+      region: String(c.region || "").toUpperCase().replace(/[^R0-9]/g, ""), location: String(c.location || ""), category: pick(c.category, CATEGORIES, "Other"),
+      change_type: pick(c.change_type === "Relocated" ? "Moved" : c.change_type, ["Added", "Removed", "Modified", "Moved"], "Modified"), description: String(c.description || ""),
+      clouded: pick(c.clouded, ["Yes", "No", "Unclear"], "Unclear"),
+      cost_impact: pick(c.cost_impact, COST, "Unclear"), cost_note: String(c.cost_note || ""),
+      coordination: [...new Set((Array.isArray(c.coordination) ? c.coordination : []).filter((d) => DISCIPLINES.includes(d) && d !== "Other" && d !== ownDiscipline))],
+      bca_check: pick(c.bca_check, ["Yes", "No"], "No"), bca_note: String(c.bca_note || ""),
+      dda_check: pick(c.dda_check, ["Yes", "No"], "No"), dda_note: String(c.dda_note || ""),
+      confidence: pick(c.confidence, ["High", "Medium", "Low"], "Medium"),
+    };
+    ch.significance = significanceOf(ch);
+    return ch;
+  });
+  return { changes, overall_significance: overallOf(changes), clarifications: (Array.isArray(r.clarifications) ? r.clarifications : []).map(String) };
 }
-async function describeNewSheet(meta, canvas) {
+async function describeNewSheet(meta, img) {
   const r = await callClaude(`${REVIEW_RULES}
 
-This sheet (${meta.drawing_no || "number not read"} ${meta.title || ""}, revision ${meta.new_rev || "unknown"}) is new in the revised pack and has no superseded equivalent. Describe what it shows and the scope it adds in 3 to 6 sentences, and list any clarifications to raise.
-Reply with only JSON: {"description": "...", "significance": "Low" | "Medium" | "High", "clarifications": ["..."]}`, [await toBlob(canvas)], "default");
-  return { description: String(r?.description || ""), significance: pick(r?.significance, ["Low", "Medium", "High"], "Medium"), clarifications: (Array.isArray(r?.clarifications) ? r.clarifications : []).map(String) };
+This sheet (${meta.drawing_no || "number not read"} ${meta.title || ""}, ${meta.discipline || ""}, revision ${meta.new_rev || "unknown"}) is new in the revised pack and has no superseded equivalent. Describe what it shows and the scope it adds in 2 to 4 sentences, and assess it as one change.
+Reply with only JSON: {"description": "...", "cost_impact": one of ${JSON.stringify(COST)}, "coordination": [...], "bca_check": "Yes" | "No", "dda_check": "Yes" | "No", "clarifications": ["..."]}`, [img], "default");
+  const ch = normaliseReview({ changes: [{ ...r, category: "Other", change_type: "Added", clouded: "Unclear" }] }, meta.discipline).changes[0];
+  return { description: String(r?.description || ""), significance: ch.significance, change: ch, clarifications: (Array.isArray(r?.clarifications) ? r.clarifications : []).map(String) };
 }
 function rulesReview(tc, regions) {
   const changes = [], covered = new Set();
+  const mk = (o) => { const c = { region: "", location: "", category: "Other", change_type: "Modified", description: "", clouded: "Unclear", cost_impact: "Unclear", cost_note: "Not assessed (Claude review not used)", coordination: [], bca_check: "No", bca_note: "", dda_check: "No", dda_note: "", confidence: "Low", ...o }; c.significance = significanceOf(c); return c; };
   const one = (region, c) => {
-    const kind = { modified: "Modified", added: "Added", removed: "Removed", relocated: "Relocated" }[c.type];
     const text = c.revised || c.previous;
     const level = /\b(RL|FFL|SSL|FL|TOS|TOC|USS)\b/i.test(text), numeric = /^[\d.,]+\s*(mm|m)?$/i.test(text.trim());
-    const desc = c.type === "modified" ? `Text changed from "${c.previous}" to "${c.revised}".` : c.type === "relocated" ? `"${c.previous}" relocated on the sheet.` : c.type === "added" ? `Text added: "${c.revised}".` : `Text removed: "${c.previous}".`;
-    return { region, location: region ? `Region ${region}` : `Sheet position x ${c.x.toFixed(2)}, y ${c.y.toFixed(2)}`, category: level ? "Level / RL" : numeric ? "Dimension" : "Note / specification",
-      change_type: kind, description: desc, previous: c.previous, revised: c.revised, clouded: "Unclear", significance: level || numeric ? "Medium" : "Low", impacts: [], confidence: "Medium" };
+    const desc = c.type === "modified" ? `Text changed from "${c.previous}" to "${c.revised}".` : c.type === "relocated" ? `"${c.previous}" moved on the sheet.` : c.type === "added" ? `Text added: "${c.revised}".` : `Text removed: "${c.previous}".`;
+    return mk({ region, location: region ? "" : `Sheet position x ${c.x.toFixed(2)}, y ${c.y.toFixed(2)}`, category: level ? "Level / RL" : numeric ? "Dimension" : "Note / specification",
+      change_type: { modified: "Modified", added: "Added", removed: "Removed", relocated: "Moved" }[c.type], description: desc, confidence: "Medium" });
   };
   for (const r of regions) {
     for (const c of r.text_changes) { covered.add(c); changes.push(one(r.id, c)); }
     if (!r.text_changes.length) {
-      const kind = r.added_px > 3 * r.removed_px ? "Added" : r.removed_px > 3 * r.added_px ? "Removed" : "Modified";
-      changes.push({ region: r.id, location: `Region ${r.id}`, category: "Geometry / layout", change_type: kind, description: `Linework ${kind.toLowerCase()} in region ${r.id}. Review the close-up.`, previous: "", revised: "", clouded: "Unclear", significance: "Medium", impacts: [], confidence: "Low" });
+      const kind = r.moved ? "Moved" : r.added_px > 3 * r.removed_px ? "Added" : r.removed_px > 3 * r.added_px ? "Removed" : "Modified";
+      changes.push(mk({ region: r.id, category: "Geometry / layout", change_type: kind, description: `Linework ${kind.toLowerCase()} in region ${r.id}. Review the close-up.` }));
     }
   }
   for (const c of tc) if (!covered.has(c)) changes.push(one("", c));
-  return { superseded_review: "", revision_note: "", summary: `Automated comparison found ${regions.length} changed region(s) and ${tc.length} text difference(s). Claude review was not used, so these descriptions come from the text layer and need checking.`,
-    overall_significance: changes.length ? "Medium" : "None", changes, clarifications: [] };
+  return { changes, overall_significance: overallOf(changes), clarifications: [] };
 }
 
 // ------------------------------------------------------------------ step 3: run
@@ -1016,7 +1117,7 @@ async function runComparison() {
   setStep(3); S.stop = false; $("#b-stop").hidden = false;
   $("#p-title").textContent = "Comparing drawings";
   log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? " with Claude review" : " (text and linework only)"}.`);
-  S.results = []; S.aiUsed = false;
+  S.results = []; S.aiUsed = false; S.pdf = null; S.word = null;
   const maxRegions = S.aiOn ? Math.max(2, Math.min(18, S.imgLimit - 3)) : 18;
   const pending = [];
   let done = 0;
@@ -1032,17 +1133,17 @@ async function runComparison() {
       if (o && !n) { res.status = "Withdrawn"; log(`${res.drawing_no}: withdrawn.`); finish(); continue; }
       if (n && !o) {
         res.status = "New";
-        const page = await getPage(n.key), c = await renderPage(page, scaleForEdge(page, 2000));
-        res.image = c;
-        if (S.aiOn) pending.push(describeNewSheet(res, c).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => aiFailed(res, e)).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
+        const page = await getPage(n.key);
+        res.image = await snap(await renderPage(page, scaleForEdge(page, 3500)), 0.9);
+        if (S.aiOn) pending.push(describeNewSheet(res, res.image.blob).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => aiFailed(res, e)).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
         else { log(`${res.drawing_no}: new sheet.`); finish(); }
       } else {
         const oPage = await getPage(o.key), nPage = await getPage(n.key);
         const cmp = await comparePages(oPage, nPage, maxRegions);
-        if (cmp.identical) { res.status = "Unchanged"; res.review = { changes: [], overall_significance: "None", summary: "No differences detected." }; log(`${res.drawing_no}: unchanged.`); finish(); }
+        if (cmp.identical) { res.status = "Unchanged"; res.review = { changes: [], overall_significance: "None", clarifications: [] }; log(`${res.drawing_no}: unchanged.`); finish(); }
         else {
           res.overlay = cmp.overlay; res.regions = cmp.regions;
-          for (const r of cmp.regions) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, canvas: c, blob: await toBlob(c) }); }
+          for (const r of cmp.regions) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
           const fallback = () => { res.review = rulesReview(cmp.tc, cmp.regions); };
           const done1 = () => { res.status = res.review.changes.length ? "Revised" : "Unchanged"; log(`${res.drawing_no}: ${res.status}${res.status === "Revised" ? `, ${res.review.changes.length} change(s)` : ""}.`); finish(); };
           if (S.aiOn) {
@@ -1057,9 +1158,7 @@ async function runComparison() {
   await Promise.all(pending);
   $("#b-stop").hidden = true;
   for (const r of S.results) if (!r.status) r.status = "Error";
-  log("Building the report.");
-  try { S.report = await buildReport(); log("Report ready."); }
-  catch (e) { console.error(e); log(`The report could not be built: ${e?.message || e}`); }
+  log("Comparison complete. Download the report when you are ready.");
   renderResults(); setStep(4);
 }
 function aiFailed(res, e) {
@@ -1071,76 +1170,226 @@ function aiFailed(res, e) {
 }
 
 // ------------------------------------------------------------------ step 4: results
+const costCell = (c) => (c.cost_impact === "No cost impact" ? "None" : c.cost_impact + (c.cost_note && c.cost_impact !== "Unclear" ? `: ${c.cost_note}` : ""));
+const coordCell = (c) => c.coordination.join(", ") || "None";
+const checkCell = (v, note) => (v === "Yes" ? `Yes${note ? ": " + note : ""}` : "No");
+const refOf = (r, i) => `${r.drawing_no || "?"}/${String(i + 1).padStart(2, "0")}`;
+const orderBy = (R) => { const order = { Revised: 0, New: 1, Withdrawn: 2, Error: 3, Unchanged: 4 };
+  return [...R].sort((a, b) => (DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline)) || (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true })); };
+const supersedes = (r) => (r.status === "New" ? "-" : `${r.old_no || r.drawing_no} rev ${r.old_rev || "?"}`);
+
 function renderResults() {
   const R = S.results, count = (s) => R.filter((r) => r.status === s).length;
   const changes = R.flatMap((r) => r.review?.changes || []), high = changes.filter((c) => c.significance === "High").length;
-  $("#stats").innerHTML = [[R.length, "Sheets compared"], [count("Revised"), "Sheets revised"], [changes.length, "Changes identified"], [high, "High significance", "hi"], [count("New"), "New sheets"], [count("Withdrawn"), "Withdrawn sheets"]]
+  const bca = changes.filter((c) => c.bca_check === "Yes").length, dda = changes.filter((c) => c.dda_check === "Yes").length;
+  $("#stats").innerHTML = [[R.length, "Sheets compared"], [count("Revised"), "Sheets revised"], [changes.length, "Changes identified"], [high, "High significance", "hi"],
+    [bca, "BCA checks"], [dda, "DDA checks"], [count("New"), "New sheets"], [count("Withdrawn"), "Withdrawn sheets"]]
     .map(([n, l, c]) => `<div class="stat ${c || ""}"><b>${n}</b><span>${l}</span></div>`).join("");
   const renum = R.filter((r) => r.basis && !/^(Same drawing number|New sheet|Withdrawn sheet)$/.test(r.basis)).length;
   $("#match-hint").textContent = `(${R.filter((r) => r.status !== "New" && r.status !== "Withdrawn").length} matched, ${renum} renumbered or retitled, ${count("New")} new, ${count("Withdrawn")} withdrawn)`;
   $("#match-body").innerHTML = R.map((r) => `<tr><td>${esc(r.discipline)}</td><td>${r.status === "New" ? "-" : esc((r.old_no || r.drawing_no) + " rev " + (r.old_rev || "?"))}</td><td>${r.status === "Withdrawn" ? "-" : esc(r.drawing_no + " rev " + (r.new_rev || "?"))}</td><td>${esc(r.basis)}</td></tr>`).join("");
-  const order = { Revised: 0, New: 1, Withdrawn: 2, Error: 3, Unchanged: 4 };
-  const sorted = [...R].sort((a, b) => (DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline)) || (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
   const cards = $("#cards"); cards.innerHTML = "";
+  cards.insertAdjacentHTML("beforeend", `<p class="hint"><b>Significance.</b> ${esc(SIGNIFICANCE_RULE)}</p>`);
   let lastDisc = null;
-  for (const r of sorted) {
+  for (const r of orderBy(R)) {
     if (r.discipline !== lastDisc) { lastDisc = r.discipline; const h = document.createElement("h3"); h.className = "group"; h.textContent = r.discipline + (r.consultant ? `  |  ${r.consultant}` : ""); cards.append(h); }
     const rv = r.review || {}, ch = rv.changes || [], sig = rv.overall_significance || rv.significance || "";
     const d = document.createElement("details"); d.className = "dwg";
     const kind = r.status === "Revised" ? "p-ok" : r.status === "New" ? "p-new" : "p-gone";
-    let html = `<summary><span class="dn">${esc(r.drawing_no || "(no number)")}</span><span class="tt">${esc(r.title)}</span><span class="rv">Rev ${esc(r.old_rev || "-")} → ${esc(r.new_rev || "-")}</span>
+    let html = `<summary><span class="dn">${esc(r.drawing_no || "(no number)")}</span><span class="tt">${esc(r.title)}</span><span class="rv">${r.status === "New" ? "New" : "Supersedes " + esc(supersedes(r))}</span>
       <span class="pill ${kind}">${esc(r.status)}${r.status === "Revised" ? ` · ${ch.length}` : ""}</span>${sig && sig !== "None" ? `<span class="pill p-${esc(sig)}">${esc(sig)}</span>` : ""}</summary><div class="body">`;
     if (r.error) html += `<p class="hint">Error: ${esc(r.error)}</p>`;
     if (r.aiNote) html += `<p class="hint">${esc(r.aiNote)}; descriptions come from text and linework differences.</p>`;
-    if (r.old_no && r.old_no !== r.drawing_no) html += `<p class="hint">Supersedes ${esc(r.old_no)} ${esc(r.old_title)} (${esc(r.basis)}).</p>`;
-    if (rv.revision_note) html += `<p><b>Consultant revision note:</b> ${esc(rv.revision_note)}</p>`;
-    if (rv.summary) html += `<p>${esc(rv.summary)}</p>`;
     if (rv.description) html += `<p>${esc(rv.description)}</p>`;
-    if (ch.length) html += `<div class="scroll"><table><thead><tr><th>Ref</th><th>Location</th><th>Category</th><th>Type</th><th>Description</th><th>Previous</th><th>Revised</th><th>Clouded</th><th>Significance</th></tr></thead><tbody>${ch.map((c, i) =>
-      `<tr><td>${String(i + 1).padStart(2, "0")}</td><td>${esc(c.location)}</td><td>${esc(c.category)}</td><td>${esc(c.change_type)}</td><td>${esc(c.description)}</td><td class="val">${esc(c.previous || "-")}</td><td class="val">${esc(c.revised || "-")}</td><td>${esc(c.clouded)}</td><td><span class="pill p-${esc(c.significance)}">${esc(c.significance)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    if (ch.length) html += `<div class="scroll"><table><thead><tr><th>Ref</th><th>Region</th><th>Location</th><th>Category</th><th>Description</th><th>Cost impact</th><th>Coordination</th><th>BCA check</th><th>DDA check</th><th>Clouded</th><th>Significance</th></tr></thead><tbody>${ch.map((c, i) =>
+      `<tr><td>${String(i + 1).padStart(2, "0")}</td><td>${esc(c.region || "-")}</td><td>${esc(c.location)}</td><td>${esc(c.category)}</td><td>${esc(c.description)}</td><td>${esc(costCell(c))}</td><td>${esc(coordCell(c))}</td><td>${esc(checkCell(c.bca_check, c.bca_note))}</td><td>${esc(checkCell(c.dda_check, c.dda_note))}</td><td>${esc(c.clouded)}</td><td><span class="pill p-${esc(c.significance)}">${esc(c.significance)}</span></td></tr>`).join("")}</tbody></table></div>`;
     if (rv.clarifications?.length) html += `<h4>Items for clarification</h4><ul>${rv.clarifications.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>`;
     html += `</div>`;
     d.innerHTML = html;
     const body = $(".body", d);
-    if (r.overlay) { body.insertAdjacentHTML("beforeend", `<h4>Change overlay <span class="hint">red removed, blue added</span></h4>`); const im = new Image(); im.className = "overlay"; im.alt = "Change overlay"; im.src = r.overlay.toDataURL("image/jpeg", 0.85); zoomable(im); body.append(im); }
-    if (r.crops.length) { body.insertAdjacentHTML("beforeend", `<h4>Changed regions</h4>`); const g = document.createElement("div"); g.className = "crops";
-      for (const c of r.crops) { const f = document.createElement("figure"); const cap = document.createElement("figcaption"); cap.textContent = `Region ${c.id}`; const im = new Image(); im.alt = c.id; im.src = URL.createObjectURL(c.blob); zoomable(im); f.append(cap, im); g.append(f); }
+    if (r.overlay) { body.insertAdjacentHTML("beforeend", `<h4>Change overlay</h4>`); const im = new Image(); im.className = "overlay"; im.alt = "Change overlay"; im.src = URL.createObjectURL(r.overlay.blob); zoomable(im); body.append(im); }
+    if (r.crops.length) { body.insertAdjacentHTML("beforeend", `<h4>Close-ups <span class="hint">superseded left (grey frame), revised right (blue frame)</span></h4>`); const g = document.createElement("div"); g.className = "crops";
+      for (const c of r.crops) { const f = document.createElement("figure"); const cap = document.createElement("figcaption"); cap.textContent = c.id; const im = new Image(); im.alt = c.id; im.src = URL.createObjectURL(c.blob); zoomable(im); f.append(cap, im); g.append(f); }
       body.append(g); }
-    if (r.image) { const im = new Image(); im.className = "overlay"; im.alt = "New sheet"; im.src = r.image.toDataURL("image/jpeg", 0.85); zoomable(im); body.append(im); }
+    if (r.image) { const im = new Image(); im.className = "overlay"; im.alt = "New sheet"; im.src = URL.createObjectURL(r.image.blob); zoomable(im); body.append(im); }
     if (!body.children.length) body.innerHTML = `<p class="hint">No differences detected.</p>`;
     cards.append(d);
   }
-  $("#b-docx").disabled = !S.report;
 }
 function zoomable(img) {
   img.addEventListener("click", () => { const z = document.createElement("div"); z.className = "zoom"; const i = new Image(); i.src = img.src; i.alt = ""; z.append(i); z.addEventListener("click", () => z.remove()); document.body.append(z); });
 }
 $("#b-adjust").addEventListener("click", () => { renderPairs(); setStep(2); });
-$("#b-docx").addEventListener("click", async () => {
-  const note = $("#dl-note");
-  if (!S.report) return;
-  if (!S.downloads) { note.hidden = false; note.textContent = "Downloads are not available in this view. Open this page in claude.ai to save the report."; return; }
-  try { await S.downloads.save({ filename: S.report.name, data: S.report.blob }); note.hidden = false; note.textContent = `Saved ${S.report.name}.`; }
-  catch (e) { note.hidden = false; note.textContent = e?.code === "cancelled" || e?.code === "declined" ? "Download cancelled." : `The report could not be saved (${e?.code || e?.message || "error"}).`; }
-});
+async function offerDownload(kind, btn) {
+  const note = $("#dl-note"); note.hidden = false;
+  if (!S.downloads) { note.textContent = "Downloads are not available in this view. Open this page in claude.ai to save the report."; return; }
+  const label = btn.textContent; btn.disabled = true; btn.textContent = "Building…";
+  try {
+    if (!S[kind]) S[kind] = kind === "pdf" ? await buildPdf() : await buildWord();
+    btn.textContent = "Saving…";
+    await S.downloads.save({ filename: S[kind].name, data: S[kind].blob });
+    note.textContent = `Saved ${S[kind].name}.`;
+  } catch (e) {
+    console.error(e);
+    note.textContent = e?.code === "cancelled" || e?.code === "declined" ? "Download cancelled." : `The report could not be saved (${e?.code || e?.message || "error"}).`;
+  } finally { btn.disabled = false; btn.textContent = label; }
+}
+$("#b-pdf").addEventListener("click", (e) => offerDownload("pdf", e.currentTarget));
+$("#b-docx").addEventListener("click", (e) => offerDownload("word", e.currentTarget));
 
-// ------------------------------------------------------------------ ADCO Word report
+// ------------------------------------------------------------------ report content shared by PDF and Word
+const REPORT_TITLE = "Drawing revision comparison report";
+function reportModel() {
+  const R = orderBy(S.results);
+  const register = R.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.new_rev || "-", supersedes(r), r.status,
+    r.status === "Revised" ? String(r.review?.changes?.length || 0) : "-",
+    r.status === "New" ? (r.review?.significance || "-") : (r.review?.overall_significance && r.review.overall_significance !== "None" ? r.review.overall_significance : "-")]);
+  const groups = DISCIPLINES.map((d) => ({ discipline: d, consultant: S.consultants?.[d] || "", sheets: R.filter((r) => r.discipline === d && r.status === "Revised") })).filter((g) => g.sheets.length);
+  const schedule = (r) => r.review.changes.map((c, i) => [refOf(r, i), c.region || "-", c.location, c.category, c.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note), c.clouded, c.significance]);
+  const actions = [];
+  for (const r of R) (r.review?.changes || []).forEach((c, i) => {
+    if (c.cost_impact === "Additional cost" || c.cost_impact === "Cost saving" || c.coordination.length || c.bca_check === "Yes" || c.dda_check === "Yes")
+      actions.push([refOf(r, i), r.discipline, c.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note)]);
+  });
+  for (const r of R) if (r.status === "New" && r.review?.change) { const c = r.review.change;
+    if (c.cost_impact !== "No cost impact" || c.coordination.length || c.bca_check === "Yes" || c.dda_check === "Yes") actions.push([`${r.drawing_no} (new)`, r.discipline, r.review.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note)]); }
+  const clar = [];
+  for (const r of R) for (const q of r.review?.clarifications || []) clar.push([`Q${String(clar.length + 1).padStart(2, "0")}`, r.drawing_no || "", q, ""]);
+  const lims = ["This report supports, and does not replace, review of the revised drawings by the project team.",
+    "Sheets are matched by drawing number read from the title block, then by title and layout for renumbered sheets; check the register for any mismatch.",
+    "Exact text values come from the PDF text layer. Scanned sheets rely on image comparison only.",
+    "Changes to colour, line weight or hatching alone may not be detected.",
+    S.aiUsed ? "Change descriptions and impact assessments are AI-assisted. Verify cost, BCA and DDA items against the drawings before acting on them."
+      : "Claude review was not used for this report, so changes come from text and linework differences only and impacts are not assessed."];
+  return { R, register, groups, schedule, actions, clar, lims,
+    news: R.filter((r) => r.status === "New"), gone: R.filter((r) => r.status === "Withdrawn"), errs: R.filter((r) => r.status === "Error"),
+    renum: R.filter((r) => r.status !== "New" && r.old_no && r.old_no !== r.drawing_no) };
+}
+function reportName(ext) {
+  const P = S.project; const base = (P.project_number || P.project_name || "Drawings").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40);
+  return `${base}_Drawing_Revision_Comparison_Report.${ext}`;
+}
+const todayAU = () => new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" });
+async function blobDataURL(blob) { return new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(blob); }); }
+
+// ------------------------------------------------------------------ PDF report (main)
+// Standard PDF fonts only carry Latin-1, so replace anything else.
+function pdfText(s) {
+  return String(s ?? "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/…/g, "...")
+    .replace(/→/g, "->").replace(/≥/g, ">=").replace(/≤/g, "<=").replace(/•/g, "-").replace(/›/g, ">").replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, "");
+}
+async function buildPdf() {
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+  const at = (o) => (typeof doc.autoTable === "function" ? doc.autoTable(o) : window.jspdf_autotable.default(doc, o));
+  const M = { l: 14, r: 14, t: 22, b: 15 }, PW = 297, PH = 210, UW = PW - M.l - M.r;
+  const BLUE = [0, 71, 187], CHAR = [88, 89, 91], INK = [22, 24, 29], TINT = [230, 237, 248];
+  const SIGF = { High: [239, 64, 98], Medium: [177, 200, 234], Low: [237, 237, 237] };
+  const m = reportModel(), P = S.project;
+  let y = M.t;
+  const ensure = (h) => { if (y + h > PH - M.b) { doc.addPage(); y = M.t; } };
+  const newPage = () => { doc.addPage(); y = M.t; };
+  const heading = (t, size, color = BLUE, gapBefore = 4) => { ensure(size * 0.6 + 12); y += gapBefore; doc.setFont("helvetica", "bold"); doc.setFontSize(size); doc.setTextColor(...color); doc.text(pdfText(t), M.l, y + size * 0.35); y += size * 0.35 + 4; };
+  const paragraph = (t, o = {}) => { doc.setFont("helvetica", o.italic ? "italic" : "normal"); doc.setFontSize(o.size || 9); doc.setTextColor(...(o.color || INK));
+    const lines = doc.splitTextToSize(pdfText(t), o.width || UW); ensure(lines.length * (o.size || 9) * 0.42 + 2); doc.text(lines, M.l, y + 3); y += lines.length * (o.size || 9) * 0.42 + 3; };
+  const table = (head, body, widths, sigCol = -1, fontSize = 7.5) => {
+    const tot = widths.reduce((a, b) => a + b, 0), cs = {}; widths.forEach((w, i) => { cs[i] = { cellWidth: w * UW / tot }; });
+    at({ head: [head.map(pdfText)], body: body.map((r) => r.map(pdfText)), startY: y, margin: { left: M.l, right: M.r, top: M.t + 2, bottom: M.b + 2 }, theme: "grid", rowPageBreak: "avoid",
+      styles: { font: "helvetica", fontSize, cellPadding: 1.4, textColor: INK, lineColor: [178, 178, 178], lineWidth: 0.1, overflow: "linebreak", valign: "top" },
+      headStyles: { fillColor: BLUE, textColor: 255, fontStyle: "bold" }, alternateRowStyles: { fillColor: TINT }, columnStyles: cs,
+      didParseCell: (d) => { if (d.section === "body" && d.column.index === sigCol && SIGF[d.cell.raw]) { d.cell.styles.fillColor = SIGF[d.cell.raw]; if (d.cell.raw === "High") { d.cell.styles.textColor = 255; d.cell.styles.fontStyle = "bold"; } } } });
+    y = doc.lastAutoTable.finalY + 4;
+  };
+  const image = async (img, maxW, maxH, keep = false) => {
+    const s = Math.min(maxW / img.w, maxH / img.h), w = img.w * s, h = img.h * s;
+    if (!keep) ensure(h + 2);
+    doc.addImage(await blobDataURL(img.blob), "JPEG", M.l + (UW - w) / 2, y, w, h, undefined, "NONE");
+    y += h + 4;
+  };
+
+  // 1. Register
+  heading("1. Drawing register comparison", 16, BLUE, 0);
+  table(["Discipline", "Drawing no.", "Title", "Rev", "Supersedes", "Status", "Changes", "Significance"], m.register, [2.6, 2.6, 8, 1.2, 3, 2.2, 1.6, 2.2], 7, 8);
+  if (m.renum.length) paragraph(`${m.renum.length} sheet(s) supersede a sheet with a different number or title. Check these pairings: ${m.renum.map((r) => `${r.old_no} to ${r.drawing_no}`).join("; ")}.`, { italic: true, color: CHAR });
+  paragraph(`Significance. ${SIGNIFICANCE_RULE}`, { color: CHAR, size: 8 });
+
+  // 2. Detailed changes
+  newPage(); heading("2. Detailed changes by drawing", 16, BLUE, 0);
+  paragraph("Each drawing has a change schedule, a change overlay and close-ups. On the overlay the revised sheet is shown in grey with red for added, green for removed and pink for moved items; dashed blue boxes mark change regions. Close-ups show the superseded sheet on the left (grey frame) and the revised sheet on the right (blue frame). Zoom in on the overlays to read the drawing text.", { color: CHAR, size: 8.5 });
+  if (!m.groups.length) paragraph("No revised sheets contained changes.");
+  let first = true;
+  for (const [gi, g] of m.groups.entries()) {
+    for (const [n, r] of g.sheets.entries()) {
+      if (!first) newPage();
+      if (n === 0) heading(`2.${gi + 1} ${g.discipline}${g.consultant ? " | " + g.consultant : ""}`, 13, BLUE, first ? 2 : 0);
+      first = false;
+      heading(`2.${gi + 1}.${n + 1} ${r.drawing_no || "(number not read)"} ${r.title || ""}  rev ${r.new_rev || "?"}${r.old_no && r.old_no !== r.drawing_no ? `  (supersedes ${r.old_no})` : ""}`, 11, INK, 2);
+      if (r.aiNote) paragraph(`${r.aiNote}; descriptions come from text and linework differences and need checking.`, { italic: true, color: CHAR, size: 8 });
+      table(["Ref", "Region", "Location", "Category", "Description", "Cost impact", "Coordination", "BCA check", "DDA check", "Clouded", "Significance"], m.schedule(r),
+        [2.1, 1.2, 2.6, 2.1, 7.2, 2.8, 2.4, 2.6, 2.6, 1.4, 1.9], 10, 7);
+      if (r.overlay) { newPage(); heading(`${r.drawing_no} change overlay`, 10, CHAR, 0); await image(r.overlay, UW, PH - y - M.b - 4, true); }
+      if (r.crops.length) {
+        newPage(); heading(`${r.drawing_no} close-ups`, 10, CHAR, 0);
+        for (const c of r.crops) {
+          const s = Math.min(UW / c.w, 120 / c.h); ensure(c.h * s + 9);
+          doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...BLUE); doc.text(c.id, M.l, y + 3); y += 5;
+          await image(c, UW, 120, true);
+        }
+      }
+    }
+  }
+
+  // 3. Actions
+  newPage(); heading("3. Cost, coordination and compliance actions", 16, BLUE, 0);
+  if (m.actions.length) table(["Ref", "Discipline", "Change", "Cost impact", "Coordination", "BCA check", "DDA check"], m.actions, [2.2, 2.2, 9, 3.2, 3, 3.2, 3.2], -1, 7.5);
+  else paragraph("No changes need cost, coordination, BCA or DDA follow-up.");
+
+  // 4. New and withdrawn
+  heading("4. New and withdrawn sheets", 16);
+  if (!m.news.length && !m.gone.length) paragraph("No sheets were added to or withdrawn from the pack.");
+  if (m.news.length) table(["Discipline", "Drawing no.", "Title", "Rev", "Description", "Significance"], m.news.map((r) => [r.discipline, r.drawing_no, r.title, r.new_rev, r.review?.description || "New sheet. Review it in full.", r.review?.significance || "-"]), [2.4, 2.4, 5, 1.2, 12, 2.2], 5);
+  if (m.gone.length) table(["Discipline", "Drawing no.", "Title", "Last revision"], m.gone.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.old_rev || ""]), [3, 4, 12, 3]);
+
+  // 5. Clarifications
+  heading("5. Items for clarification", 16);
+  if (m.clar.length) { paragraph("Raise these with the consultant as Requests for Information (RFIs) where required."); table(["Ref", "Drawing no.", "Query", "Response / RFI no."], m.clar, [1.4, 3, 15, 4]); }
+  else paragraph("No items for clarification were identified.");
+  if (m.errs.length) { heading("Sheets not fully reviewed", 11, INK); table(["Drawing no.", "Issue"], m.errs.map((r) => [r.drawing_no || "", r.error || ""]), [4, 18]); }
+
+  // 6. Limitations
+  heading("6. Limitations", 16);
+  for (const l of m.lims) paragraph(`- ${l}`, { size: 8.5 });
+
+  // Header and footer on every page.
+  const logo = "data:image/png;base64," + LOGO_BLUE_B64, total = doc.getNumberOfPages();
+  for (let i = 1; i <= total; i++) {
+    doc.setPage(i);
+    doc.addImage(logo, "PNG", PW - M.r - 9, 6, 9, 9 * 694 / 572);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7.5); doc.setTextColor(...CHAR);
+    doc.text(REPORT_TITLE, M.l, 12);
+    const proj = [P.project_name, P.project_number].filter(Boolean).join(" ");
+    if (proj) { doc.setFont("helvetica", "bold"); doc.setTextColor(...BLUE); doc.text(pdfText(proj), M.l, 16); }
+    doc.setDrawColor(...BLUE); doc.setLineWidth(0.4); doc.line(M.l, 18.5, PW - M.r, 18.5);
+    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...CHAR);
+    doc.text(pdfText(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${todayAU()} | Uncontrolled when printed`), M.l, PH - 7);
+    doc.text(`Page ${i} of ${total}`, PW - M.r, PH - 7, { align: "right" });
+  }
+  doc.setProperties({ title: `${REPORT_TITLE}${P.project_name ? " - " + pdfText(P.project_name) : ""}`, author: "ADCO", creator: "ADCO Drawing Comparer" });
+  return { blob: doc.output("blob"), name: reportName("pdf") };
+}
+
+// ------------------------------------------------------------------ Word report (editable copy)
 const CM = 37.7953; // px per cm at 96 dpi
-async function canvasJpeg(canvas, q = 0.85) { return new Uint8Array(await (await toBlob(canvas, "image/jpeg", q)).arrayBuffer()); }
 function b64ToBytes(b64) { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
-async function buildReport() {
+async function buildWord() {
   const D = window.docx;
   const { Document, Packer, Paragraph, TextRun, ImageRun, Table, TableRow, TableCell, WidthType, ShadingType, Header, Footer, PageNumber, PageOrientation, AlignmentType, HeadingLevel, BorderStyle, TabStopType } = D;
-  const BLUE = "0047BB", CHAR = "58595B", TINT = "E6EDF8", T30 = "B1C8EA", WM = "EF4062";
-  const SIG = { High: WM, Medium: T30, Low: "EDEDED", None: "FFFFFF" };
-  const P = S.project, R = S.results;
-  const logo = b64ToBytes(LOGO_BLUE_B64);
-  const usableCm = 29.7 - 4.0;
+  const BLUE = "0047BB", CHAR = "58595B", TINT = "E6EDF8", SIG = { High: "EF4062", Medium: "B1C8EA", Low: "EDEDED" };
+  const m = reportModel(), P = S.project, usableCm = 29.7 - 4.0;
   const run = (text, o = {}) => new TextRun({ text: String(text ?? ""), font: "Arial", ...o });
   const para = (text, o = {}) => new Paragraph({ children: [run(text, o.run)], spacing: { after: 120 }, ...o.p });
-  const h1 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_1, children: [run(t)], keepNext: true });
-  const h2 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_2, children: [run(t)], keepNext: true });
-  const h3 = (t) => new Paragraph({ heading: HeadingLevel.HEADING_3, children: [run(t)], keepNext: true });
+  const h = (t, level) => new Paragraph({ heading: level, children: [run(t)], keepNext: true });
+  const brk = () => new Paragraph({ children: [], pageBreakBefore: true });
   const border = { style: BorderStyle.SINGLE, size: 4, color: "B2B2B2" };
   const borders = { top: border, bottom: border, left: border, right: border, insideHorizontal: border, insideVertical: border };
   const twip = (cm) => Math.round(cm * 567);
@@ -1148,112 +1397,52 @@ async function buildReport() {
     const tot = widthsCm.reduce((a, b) => a + b, 0), ws = widthsCm.map((w) => twip(w * usableCm / tot));
     const cell = (text, i, o = {}) => new TableCell({ width: { size: ws[i], type: WidthType.DXA }, shading: o.fill ? { fill: o.fill, type: ShadingType.CLEAR, color: "auto" } : undefined,
       margins: { top: 40, bottom: 40, left: 80, right: 80 }, children: [new Paragraph({ children: [run(text, { size, bold: !!o.bold, color: o.color })] })] });
-    const head = new TableRow({ tableHeader: true, cantSplit: true, children: headers.map((h, i) => cell(h, i, { fill: BLUE, bold: true, color: "FFFFFF" })) });
-    const body = rows.map((r, n) => new TableRow({ cantSplit: true, children: r.map((v, i) => {
-      if (i === sigCol) return cell(v, i, { fill: SIG[v] || "FFFFFF", bold: v === "High", color: v === "High" ? "FFFFFF" : undefined });
-      return cell(v, i, { fill: n % 2 ? TINT : undefined }); }) }));
+    const head = new TableRow({ tableHeader: true, cantSplit: true, children: headers.map((x, i) => cell(x, i, { fill: BLUE, bold: true, color: "FFFFFF" })) });
+    const body = rows.map((r, n) => new TableRow({ cantSplit: true, children: r.map((v, i) => (i === sigCol && SIG[v] ? cell(v, i, { fill: SIG[v], bold: v === "High", color: v === "High" ? "FFFFFF" : undefined }) : cell(v, i, { fill: n % 2 ? TINT : undefined }))) }));
     return new Table({ rows: [head, ...body], width: { size: ws.reduce((a, b) => a + b, 0), type: WidthType.DXA }, columnWidths: ws, borders });
   }
-  async function picture(canvas, maxWcm, maxHcm) {
-    const s = Math.min(maxWcm * CM / canvas.width, maxHcm * CM / canvas.height);
-    return new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 160 }, children: [new ImageRun({ data: await canvasJpeg(canvas), transformation: { width: Math.round(canvas.width * s), height: Math.round(canvas.height * s) } })] });
+  async function picture(img, maxWcm, maxHcm) {
+    const s = Math.min(maxWcm * CM / img.w, maxHcm * CM / img.h);
+    return new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 160 }, children: [new ImageRun({ data: new Uint8Array(await img.blob.arrayBuffer()), transformation: { width: Math.round(img.w * s), height: Math.round(img.h * s) } })] });
   }
-  const kids = [];
-  // 1. Register
-  kids.push(h1("1. Drawing register comparison"));
-  const order = { Revised: 0, New: 1, Withdrawn: 2, Unchanged: 3, Error: 4 };
-  const reg = [...R].sort((a, b) => (DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline)) || (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
-  kids.push(table(["Discipline", "Drawing no.", "Title", "Supersedes", "Superseded rev", "Revised rev", "Status", "Changes", "Significance"], [2.6, 2.8, 7, 2.8, 2, 2, 2.2, 1.6, 2.4],
-    reg.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.status === "New" || r.status === "Withdrawn" ? "-" : (r.old_no && r.old_no !== r.drawing_no ? r.old_no : "Same number"), r.old_rev || "-", r.new_rev || "-", r.status,
-      r.status === "Revised" ? String(r.review?.changes?.length || 0) : "-",
-      r.review?.overall_significance && r.review.overall_significance !== "None" ? r.review.overall_significance : r.status === "New" ? (r.review?.significance || "-") : "-"]), 8));
-  const renum = reg.filter((r) => r.old_no && r.old_no !== r.drawing_no);
-  if (renum.length) kids.push(para(`${renum.length} sheet(s) were matched to a superseded sheet with a different number or title. Check these pairings: ${renum.map((r) => `${r.old_no} to ${r.drawing_no}`).join("; ")}.`, { run: { italics: true, color: CHAR } }));
-  // 2. Detailed changes
-  kids.push(new Paragraph({ children: [], pageBreakBefore: true }), h1("2. Detailed changes by drawing"));
-  kids.push(new Paragraph({ spacing: { after: 160 }, children: [run("Overlay key: "), run("red", { bold: true, color: "DC1E2D" }), run(" linework was removed, "), run("blue", { bold: true, color: BLUE }),
-    run(" linework was added and grey is unchanged. Numbered boxes (R1, R2 and so on) mark change regions, shown superseded (left) beside revised (right).")] }));
-  const revised = reg.filter((r) => r.status === "Revised");
-  const label = (t) => new Paragraph({ keepNext: true, spacing: { before: 160, after: 80 }, children: [run(t, { bold: true, color: CHAR, size: 21 })] });
-  if (!revised.length) kids.push(para("No revised sheets contained changes."));
-  let gi = 0, first = true;
-  for (const disc of DISCIPLINES) {
-    const group = revised.filter((r) => r.discipline === disc);
-    if (!group.length) continue;
-    gi++;
-    const cons = S.consultants?.[disc];
-    if (!first) kids.push(new Paragraph({ children: [], pageBreakBefore: true }));
-    kids.push(h2(`2.${gi} ${disc}${cons ? " | " + cons : ""}`));
-    for (const [n, r] of group.entries()) {
-      const rv = r.review, dn = r.drawing_no || "(number not read)";
-      if (n) kids.push(new Paragraph({ children: [], pageBreakBefore: true }));
-      first = false;
-      kids.push(h3(`2.${gi}.${n + 1} ${dn} ${r.title || ""}`.trim()));
-      kids.push(new Paragraph({ spacing: { after: 120 }, children: [run(`Revision ${r.old_rev || "?"} superseded by revision ${r.new_rev || "?"}`, { bold: true, color: CHAR }), run(`   |   Overall significance: ${rv.overall_significance}`)] }));
-      if (r.old_no && r.old_no !== r.drawing_no) kids.push(para(`Supersedes ${r.old_no} ${r.old_title || ""} (${r.basis}).`, { run: { italics: true, color: CHAR } }));
-      if (rv.revision_note) kids.push(para(`Consultant revision note: ${rv.revision_note}`));
-      if (rv.summary) kids.push(para(rv.summary));
-      if (r.aiNote) kids.push(para(`${r.aiNote}; descriptions come from text and linework differences and need checking.`, { run: { italics: true, color: CHAR } }));
-      if (rv.superseded_review) { kids.push(label("Superseded sheet review")); kids.push(para(rv.superseded_review)); }
-      kids.push(label("Change schedule"));
-      kids.push(table(["Ref", "Location", "Category", "Type", "Description", "Previous", "Revised", "Clouded", "Impact", "Significance"], [2.2, 3, 2.2, 1.6, 6.4, 2.6, 2.6, 1.5, 2.2, 2],
-        rv.changes.map((c, i) => [`${dn}/${String(i + 1).padStart(2, "0")}`, c.location, c.category, c.change_type, c.description, c.previous || "-", c.revised || "-", c.clouded, c.impacts.join(", ") || "-", c.significance]), 9, 15));
-      if (r.overlay) { kids.push(label("Change overlay")); kids.push(await picture(r.overlay, Math.min(usableCm, 24), 13.5)); }
-      if (r.crops.length) {
-        kids.push(label("Changed regions"));
-        for (const c of r.crops) {
-          const refs = rv.changes.map((ch, i) => (ch.region === c.id ? `${dn}/${String(i + 1).padStart(2, "0")}` : null)).filter(Boolean);
-          kids.push(new Paragraph({ keepNext: true, children: [run(`Region ${c.id}${refs.length ? `  (changes ${refs.join(", ")})` : ""}`, { bold: true, color: BLUE })] }));
-          kids.push(await picture(c.canvas, Math.min(usableCm, 24), 7.6));
-        }
-      }
-    }
+  const kids = [h("1. Drawing register comparison", HeadingLevel.HEADING_1),
+    table(["Discipline", "Drawing no.", "Title", "Rev", "Supersedes", "Status", "Changes", "Significance"], [2.6, 2.6, 8, 1.2, 3, 2.2, 1.6, 2.2], m.register, 7)];
+  if (m.renum.length) kids.push(para(`${m.renum.length} sheet(s) supersede a sheet with a different number or title. Check these pairings: ${m.renum.map((r) => `${r.old_no} to ${r.drawing_no}`).join("; ")}.`, { run: { italics: true, color: CHAR } }));
+  kids.push(para(`Significance. ${SIGNIFICANCE_RULE}`, { run: { color: CHAR, size: 18 } }));
+  kids.push(brk(), h("2. Detailed changes by drawing", HeadingLevel.HEADING_1),
+    para("On the overlays the revised sheet is shown in grey with red for added, green for removed and pink for moved items; dashed blue boxes mark change regions. Close-ups show the superseded sheet on the left (grey frame) and the revised sheet on the right (blue frame).", { run: { color: CHAR } }));
+  let first = true;
+  for (const [gi, g] of m.groups.entries()) for (const [n, r] of g.sheets.entries()) {
+    if (!first) kids.push(brk());
+    if (n === 0) kids.push(h(`2.${gi + 1} ${g.discipline}${g.consultant ? " | " + g.consultant : ""}`, HeadingLevel.HEADING_2));
+    first = false;
+    kids.push(h(`2.${gi + 1}.${n + 1} ${r.drawing_no || "(number not read)"} ${r.title || ""}  rev ${r.new_rev || "?"}${r.old_no && r.old_no !== r.drawing_no ? `  (supersedes ${r.old_no})` : ""}`, HeadingLevel.HEADING_3));
+    kids.push(table(["Ref", "Region", "Location", "Category", "Description", "Cost impact", "Coordination", "BCA check", "DDA check", "Clouded", "Significance"], [2.1, 1.2, 2.6, 2.1, 7.2, 2.8, 2.4, 2.6, 2.6, 1.4, 1.9], m.schedule(r), 10, 14));
+    if (r.overlay) { kids.push(brk()); kids.push(await picture(r.overlay, usableCm, 15.5)); }
+    if (r.crops.length) { kids.push(brk()); for (const c of r.crops) { kids.push(new Paragraph({ keepNext: true, children: [run(c.id, { bold: true, color: BLUE })] })); kids.push(await picture(c, usableCm, 12)); } }
   }
-  // 3. New and withdrawn
-  const news = reg.filter((r) => r.status === "New"), gone = reg.filter((r) => r.status === "Withdrawn"), errs = reg.filter((r) => r.status === "Error");
-  kids.push(new Paragraph({ children: [], pageBreakBefore: true }), h1("3. New and withdrawn sheets"));
-  if (!news.length && !gone.length) kids.push(para("No sheets were added to or withdrawn from the pack."));
-  for (const r of news) {
-    kids.push(h2(`New: ${r.drawing_no || "(number not read)"} ${r.title || ""} (${r.discipline})`.trim()));
-    kids.push(para(r.review?.description || "New sheet in the revised pack. Review it in full."));
-    if (r.image) kids.push(await picture(r.image, 22, 13));
-  }
-  if (gone.length) { kids.push(h2("Withdrawn sheets")); kids.push(table(["Discipline", "Drawing no.", "Title", "Last revision"], [3, 4, 12, 3], gone.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.old_rev || ""]))); }
-  // 4. Clarifications
-  kids.push(h1("4. Items for clarification"));
-  const clar = [];
-  for (const r of reg) for (const q of r.review?.clarifications || []) clar.push([`Q${String(clar.length + 1).padStart(2, "0")}`, r.drawing_no || "", q, ""]);
-  if (clar.length) { kids.push(para("Raise these with the consultant as Requests for Information (RFIs) where required.")); kids.push(table(["Ref", "Drawing no.", "Query", "Response / RFI no."], [1.4, 3, 15, 4], clar)); }
-  else kids.push(para("No items for clarification were identified."));
-  if (errs.length) { kids.push(h2("Sheets not fully reviewed")); kids.push(table(["Drawing no.", "Issue"], [4, 18], errs.map((r) => [r.drawing_no || "", r.error || ""]))); }
-  // 5. Limitations
-  kids.push(h1("5. Limitations"));
-  const usedAI = S.aiUsed;
-  const lims = ["This report supports, and does not replace, review of the revised drawings by the project team.",
-    "Sheets are matched by drawing number read from the title block; check the register for any mismatch.",
-    "Exact text values come from the PDF text layer. Scanned sheets rely on image comparison only.",
-    "Changes to colour, line weight or hatching alone may not be detected.",
-    usedAI ? "Change descriptions are AI-assisted. Verify high significance changes against the drawings before acting on them."
-      : "Claude review was not used for this report, so change descriptions come from text and linework differences only."];
-  for (const l of lims) kids.push(new Paragraph({ bullet: { level: 0 }, children: [run(l)] }));
-
-  const title = "Drawing revision comparison report";
+  kids.push(brk(), h("3. Cost, coordination and compliance actions", HeadingLevel.HEADING_1));
+  kids.push(m.actions.length ? table(["Ref", "Discipline", "Change", "Cost impact", "Coordination", "BCA check", "DDA check"], [2.2, 2.2, 9, 3.2, 3, 3.2, 3.2], m.actions) : para("No changes need cost, coordination, BCA or DDA follow-up."));
+  kids.push(h("4. New and withdrawn sheets", HeadingLevel.HEADING_1));
+  if (!m.news.length && !m.gone.length) kids.push(para("No sheets were added to or withdrawn from the pack."));
+  if (m.news.length) kids.push(table(["Discipline", "Drawing no.", "Title", "Rev", "Description", "Significance"], [2.4, 2.4, 5, 1.2, 12, 2.2], m.news.map((r) => [r.discipline, r.drawing_no, r.title, r.new_rev, r.review?.description || "New sheet. Review it in full.", r.review?.significance || "-"]), 5));
+  if (m.gone.length) kids.push(table(["Discipline", "Drawing no.", "Title", "Last revision"], [3, 4, 12, 3], m.gone.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.old_rev || ""])));
+  kids.push(h("5. Items for clarification", HeadingLevel.HEADING_1));
+  kids.push(m.clar.length ? table(["Ref", "Drawing no.", "Query", "Response / RFI no."], [1.4, 3, 15, 4], m.clar) : para("No items for clarification were identified."));
+  kids.push(h("6. Limitations", HeadingLevel.HEADING_1));
+  for (const l of m.lims) kids.push(new Paragraph({ bullet: { level: 0 }, children: [run(l)] }));
   const header = new Header({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: twip(usableCm) }], children: [
-    run(title, { size: 16, color: CHAR }), ...(P.project_name || P.project_number ? [run(`  |  ${[P.project_name, P.project_number].filter(Boolean).join(" ")}`, { size: 16, bold: true, color: BLUE })] : []),
-    new TextRun({ text: "\t" }), new ImageRun({ data: logo, transformation: { width: Math.round(1.1 * CM * 572 / 694), height: Math.round(1.1 * CM) } })] })] });
+    run(REPORT_TITLE, { size: 16, color: CHAR }), ...(P.project_name || P.project_number ? [run(`  |  ${[P.project_name, P.project_number].filter(Boolean).join(" ")}`, { size: 16, bold: true, color: BLUE })] : []),
+    new TextRun({ text: "\t" }), new ImageRun({ data: b64ToBytes(LOGO_BLUE_B64), transformation: { width: Math.round(1.1 * CM * 572 / 694), height: Math.round(1.1 * CM) } })] })] });
   const footer = new Footer({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: twip(usableCm) }], children: [
-    run(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })} | Uncontrolled when printed`, { size: 16, color: CHAR }),
+    run(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${todayAU()} | Uncontrolled when printed`, { size: 16, color: CHAR }),
     new TextRun({ children: ["\tPage ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], font: "Arial", size: 16, color: CHAR })] })] });
   const hs = (id, name, size, color, before) => ({ id, name, basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: "Arial", size, bold: true, color }, paragraph: { spacing: { before, after: 120 }, keepNext: true } });
-  const doc = new Document({
-    creator: "ADCO", title,
-    styles: { default: { document: { run: { font: "Arial", size: 20 } } },
-      paragraphStyles: [hs("Heading1", "Heading 1", 36, BLUE, 280), hs("Heading2", "Heading 2", 26, BLUE, 200), hs("Heading3", "Heading 3", 22, CHAR, 160)] },
+  const doc = new Document({ creator: "ADCO", title: REPORT_TITLE,
+    styles: { default: { document: { run: { font: "Arial", size: 20 } } }, paragraphStyles: [hs("Heading1", "Heading 1", 36, BLUE, 280), hs("Heading2", "Heading 2", 26, BLUE, 200), hs("Heading3", "Heading 3", 22, "16181D", 160)] },
     sections: [{ properties: { page: { size: { width: 11906, height: 16838, orientation: PageOrientation.LANDSCAPE }, margin: { top: twip(2.2), bottom: twip(2), left: twip(2), right: twip(2) } } },
-      headers: { default: header }, footers: { default: footer }, children: kids }],
-  });
-  const blob = await Packer.toBlob(doc);
-  const base = (P.project_number || P.project_name || "Drawings").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 40);
-  return { blob, name: `${base}_Drawing_Revision_Comparison_Report.docx` };
+      headers: { default: header }, footers: { default: footer }, children: kids }] });
+  return { blob: await Packer.toBlob(doc), name: reportName("docx") };
 }
 </script>
+
