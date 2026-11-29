@@ -1,0 +1,22 @@
+"""Build the publishable artifact page: embeds the ADCO logos as data URIs.
+
+    python artifact/build.py   ->  artifact/drawing-comparer.html
+"""
+import base64
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC = os.path.join(HERE, "..", "app", "static")
+
+
+def b64(name):
+    with open(os.path.join(STATIC, name), "rb") as f:
+        return base64.b64encode(f.read()).decode()
+
+
+src = open(os.path.join(HERE, "drawing-comparer.src.html"), encoding="utf-8").read()
+out = (src.replace("__LOGO_WHITE__", "data:image/png;base64," + b64("adco-logo-white.png"))
+          .replace("__LOGO_BLUE_B64__", b64("adco-logo.png")))
+with open(os.path.join(HERE, "drawing-comparer.html"), "w", encoding="utf-8") as f:
+    f.write(out)
+print(f"Wrote artifact/drawing-comparer.html ({len(out) // 1024} KB)")

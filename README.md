@@ -15,7 +15,13 @@ A web app that compares a superseded drawing pack with a consultant's revised pa
 
 New sheets are described and withdrawn sheets are listed. Sheets with no differences are recorded as unchanged.
 
-## Run it
+## Browser version (claude.ai artifact)
+
+`artifact/` holds a version of the comparer that runs entirely in the browser as a claude.ai artifact, with no server or API key. It uses the viewer's claude.ai account for the Claude review and saves the Word report to their computer.
+
+Edit `artifact/drawing-comparer.src.html`, then run `python3 artifact/build.py` to embed the ADCO logos and produce `artifact/drawing-comparer.html`, which is the page that gets published.
+
+## Run the server version
 
 ```bash
 pip install -r requirements.txt
