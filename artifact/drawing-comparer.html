@@ -188,6 +188,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
         <label for="f-report_ref">Report reference<input id="f-report_ref" data-f="report_ref" placeholder="Optional"></label>
       </div>
     </details>
+    <div class="actions" style="justify-content:flex-start;margin-top:10px"><button type="button" id="b-swap" class="btn ghost" disabled>Swap packs ⇄</button></div>
     <label class="check" for="opt-review"><input type="checkbox" id="opt-review"> Let me check the sheet matching before comparing</label>
     <p class="hint">The drawings are processed in your browser; only the images and text sent for Claude review leave it.
       Confidential information is not permitted in this tool under the ADCO AI Acceptable Use Policy. Check the Approved AI Tools Register if you are unsure how the drawings are classified.</p>
@@ -335,12 +336,14 @@ async function addFiles(pack, list) {
   renderFiles(pack);
   if (skipped.length) { const n = document.createElement("li"); n.className = "hint"; n.textContent = `Skipped: ${skipped.join(", ")}`; $(".files", drop).prepend(n); }
 }
+$("#b-swap").addEventListener("click", () => { [S.files.old, S.files.new] = [S.files.new, S.files.old]; renderFiles("old"); renderFiles("new"); });
 function renderFiles(pack) {
   const drop = $(`#drop-${pack}`), ul = $(".files", drop);
   ul.innerHTML = S.files[pack].map((f, i) => `<li><span>${esc(f.name)} <small class="hint">${(f.size / 1048576).toFixed(1)} MB</small></span><button class="x" data-i="${i}" aria-label="Remove ${esc(f.name)}">✕</button></li>`).join("");
   $$(".x", ul).forEach((b) => b.addEventListener("click", () => { S.files[pack].splice(+b.dataset.i, 1); renderFiles(pack); }));
   drop.classList.toggle("has", S.files[pack].length > 0);
   $("#b-read").disabled = !(S.files.old.length && S.files.new.length);
+  $("#b-swap").disabled = !(S.files.old.length || S.files.new.length);
 }
 $("#b-read").addEventListener("click", readPacks);
 $("#b-restart").addEventListener("click", restart);
@@ -525,6 +528,11 @@ async function readPacks() {
     autofillProject(all);
     S.pairs = matchSheets(S.sheets.old, S.sheets.new);
     if (S.aiOn) await aiMatchLeftovers();
+    if (packsLookSwapped()) {
+      swapSheets();
+      S.pairs = matchSheets(S.sheets.old, S.sheets.new);
+      if (S.aiOn) await aiMatchLeftovers();
+    }
     sortPairs();
     const m = S.pairs.filter((p) => p.old && p.new).length, nw = S.pairs.filter((p) => !p.old).length, gone = S.pairs.filter((p) => !p.new).length;
     const discs = [...new Set(all.map((s) => s.discipline))];
@@ -628,6 +636,34 @@ Reply with only a JSON array, empty if nothing pairs: [{"superseded": "S1", "rev
     }
     if (n) log(`Claude matched ${n} renumbered or retitled sheet(s).`);
   } catch (e) { if (e?.code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so it is off for this comparison."); } }
+}
+// Revision order: P (preliminary) < letters < T (tender) < C (construction) / numbers. Unknown schemes return null.
+function revRank(rev) {
+  const r = String(rev || "").toUpperCase().trim(); let m;
+  if ((m = r.match(/^P(\d+)$/))) return [0, +m[1]];
+  if ((m = r.match(/^([A-Z]{1,2})$/))) return [1, [...m[1]].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0)];
+  if ((m = r.match(/^T(\d+)$/))) return [2, +m[1]];
+  if ((m = r.match(/^C(\d+)$/))) return [3, +m[1]];
+  if ((m = r.match(/^(\d+)$/))) return [3, +m[1]];
+  return null;
+}
+function revCompare(a, b) { const x = revRank(a), y = revRank(b); if (!x || !y) return 0; return (x[0] - y[0]) || (x[1] - y[1]); }
+// True when the "revised" pack is clearly older than the "superseded" pack.
+function packsLookSwapped() {
+  let fwd = 0, back = 0; const eg = [];
+  for (const p of S.pairs) {
+    if (!p.old || !p.new) continue;
+    const o = sheetByKey(p.old), n = sheetByKey(p.new), c = revCompare(o.revision, n.revision);
+    if (c < 0) fwd++; else if (c > 0) { back++; if (eg.length < 3) eg.push(`${n.drawing_no || o.drawing_no}: rev ${o.revision} in superseded, rev ${n.revision} in revised`); }
+  }
+  if (back >= 1 && back >= 2 * fwd + 1) { log(`The revised pack holds older revisions than the superseded pack (${eg.join("; ")}). The packs have been swapped automatically.`); return true; }
+  return false;
+}
+function swapSheets() {
+  [S.sheets.old, S.sheets.new] = [S.sheets.new, S.sheets.old];
+  [S.files.old, S.files.new] = [S.files.new, S.files.old];
+  for (const pack of ["old", "new"]) for (const s of S.sheets[pack]) { s.pack = pack; s.key = `${pack}:${s.index}`; }
+  renderFiles("old"); renderFiles("new");
 }
 function sortPairs() {
   const di = (p) => DISCIPLINES.indexOf((sheetByKey(p.new) || sheetByKey(p.old)).discipline);
