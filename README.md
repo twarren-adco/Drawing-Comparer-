@@ -11,7 +11,7 @@ A web app that compares a superseded drawing pack with a consultant's revised pa
    - groups the changes into numbered regions and renders high-resolution superseded and revised crops of each region
    - extracts the exact text differences (dimensions, levels, notes, tags, revision table) from the PDF text layer, including text that has moved
    - sends the superseded sheet, the revised sheet, the overlay, the region crops and the text differences to Claude, which reviews the superseded sheet in detail and then describes each change: location, category, previous and revised values, whether the change is clouded, significance, and its likely impact on cost, programme or coordination
-4. **Report**: produces an ADCO report with a cover page, document control, method, executive summary, drawing register comparison, a change schedule and images for each drawing, new and withdrawn sheets, items for clarification (draft RFI wording) and limitations.
+4. **Report**: produces a landscape ADCO report that opens at the drawing register comparison, followed by a change schedule and images for each drawing, new and withdrawn sheets, items for clarification (draft RFI wording) and limitations. The executive summary is shown in the web app.
 
 New sheets are described and withdrawn sheets are listed. Sheets with no differences are recorded as unchanged.
 

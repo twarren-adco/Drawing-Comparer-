@@ -13,7 +13,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from datetime import date
 
 from docx import Document
 from docx.enum.section import WD_ORIENT
@@ -261,7 +260,6 @@ REPORT_TITLE = "Drawing revision comparison report"
 def build_report(job: dict, out_docx: str) -> str:
     project = job.get("project", {})
     results = job.get("results", [])
-    summary = job.get("summary", {}) or {}
     ai_used = job.get("ai_enabled", False)
 
     template = os.environ.get("ADCO_REPORT_TEMPLATE")
@@ -273,124 +271,19 @@ def build_report(job: dict, out_docx: str) -> str:
                 body.remove(child)
     _set_styles(doc)
 
+    # Landscape throughout; the report opens directly at the drawing register.
     sec = doc.sections[0]
-    sec.page_width, sec.page_height = Cm(21.0), Cm(29.7)
-    sec.orientation = WD_ORIENT.PORTRAIT
-    for s in doc.sections:
-        s.left_margin = s.right_margin = Cm(2.0)
-        s.top_margin = Cm(2.2)
-        s.bottom_margin = Cm(2.0)
-    sec.different_first_page_header_footer = True
+    sec.orientation = WD_ORIENT.LANDSCAPE
+    sec.page_width, sec.page_height = Cm(29.7), Cm(21.0)
+    for s_ in doc.sections:
+        s_.left_margin = s_.right_margin = Cm(2.0)
+        s_.top_margin = Cm(2.2)
+        s_.bottom_margin = Cm(2.0)
     _header_footer(sec, project, REPORT_TITLE)
+    usable = _usable_width(sec) / 360000  # EMU -> cm
 
-    # ---------------- Cover ----------------
-    p = doc.add_paragraph()
-    p.add_run().add_picture(LOGO, width=Cm(4.2))
-    p.paragraph_format.space_after = Pt(60)
-
-    t = doc.add_paragraph(style="Title")
-    t.add_run(REPORT_TITLE)
-    sub = doc.add_paragraph()
-    r = sub.add_run(project.get("project_name") or "Project name")
-    r.font.size = Pt(18)
-    r.bold = True
-    r.font.color.rgb = CHARCOAL
-    if project.get("discipline") or project.get("consultant"):
-        sub2 = doc.add_paragraph()
-        r = sub2.add_run(" | ".join(x for x in (project.get("discipline"), project.get("consultant")) if x))
-        r.font.size = Pt(13)
-        r.font.color.rgb = CHARCOAL
-    doc.add_paragraph().paragraph_format.space_after = Pt(30)
-
-    counts = _counts(results)
-    issued = project.get("report_date") or date.today().strftime("%d %B %Y").lstrip("0")
-    cover_rows = [
-        ("Project number", project.get("project_number") or ""),
-        ("Superseded pack", project.get("old_pack_ref") or ", ".join(job.get("old_files", []))),
-        ("Revised pack", project.get("new_pack_ref") or ", ".join(job.get("new_files", []))),
-        ("Sheets compared", f"{counts['compared']} ({counts['Revised']} revised, "
-                            f"{counts['Unchanged']} unchanged, {counts['New']} new, "
-                            f"{counts['Withdrawn']} withdrawn)"),
-        ("Changes identified", f"{counts['changes']} ({counts['high']} high significance)"),
-        ("Prepared by", project.get("prepared_by") or ""),
-        ("Date", issued),
-        ("Report reference", project.get("report_ref") or ""),
-    ]
-    ct = doc.add_table(rows=0, cols=2)
-    _borders(ct, color="FFFFFF", size=0)
-    for k, v in cover_rows:
-        cells = ct.add_row().cells
-        _shade(cells[0], HEX_BLUE)
-        _cell_text(cells[0], k, bold=True, color=WHITE, size=10)
-        _shade(cells[1], HEX_TINT_10)
-        _cell_text(cells[1], v, size=10)
-        cells[0].width, cells[1].width = Cm(5), Cm(12)
-
-    doc.add_paragraph().add_run().add_break(WD_BREAK.PAGE)
-
-    # ---------------- Document control ----------------
-    doc.add_heading("Document control", level=1)
-    _table(doc, ["Revision", "Date", "Description", "Prepared by", "Reviewed by"],
-           [2, 3, 6, 3, 3],
-           [["A", issued, "Issued for information", project.get("prepared_by") or "", ""]])
-    doc.add_paragraph()
-
-    # ---------------- 1 Introduction ----------------
-    doc.add_heading("1. Introduction", level=1)
-    doc.add_paragraph(
-        f"This report records the changes between the superseded and revised issues of the "
-        f"{(project.get('discipline') or '').lower() + ' ' if project.get('discipline') else ''}"
-        f"drawing pack{' prepared by ' + project['consultant'] if project.get('consultant') else ''}"
-        f"{' for ' + project['project_name'] if project.get('project_name') else ''}. "
-        "It identifies each change sheet by sheet, quotes previous and revised values, and "
-        "flags changes that may affect cost, programme or coordination.")
-    doc.add_heading("Method", level=2)
-    method = [
-        "Split both packs into individual sheets and matched them by drawing number from the title block.",
-        "Overlaid each superseded sheet on its revised sheet and mapped every change in linework.",
-        "Extracted the exact text differences (dimensions, levels, notes and tags) from the PDF text layer.",
-    ]
-    if ai_used:
-        method.append("Reviewed each superseded sheet in detail, then compared it with the revised sheet, "
-                      "the change overlay and high-resolution crops of each changed region, using AI-assisted review.")
-    method.append("Recorded each change with its location, category, significance and potential impact.")
-    for i, m in enumerate(method):
-        para = doc.add_paragraph(m, style="List Number")
-    doc.add_heading("How to read the overlays", level=2)
-    legend = doc.add_paragraph()
-    for text, color in (("Red", RGBColor(220, 30, 45)), (" linework was removed, ", None),
-                        ("blue", ADCO_BLUE), (" linework was added, and grey is unchanged. "
-                                              "Numbered boxes (R1, R2 and so on) mark change regions, "
-                                              "and each region is shown superseded (left) beside revised (right).", None)):
-        run = legend.add_run(text)
-        if color is not None:
-            run.font.color.rgb = color
-            run.bold = True
-
-    # ---------------- 2 Executive summary ----------------
-    doc.add_heading("2. Executive summary", level=1)
-    if summary.get("executive_summary"):
-        for para in summary["executive_summary"].split("\n"):
-            if para.strip():
-                doc.add_paragraph(para.strip())
-    else:
-        doc.add_paragraph(
-            f"{counts['Revised']} of {counts['compared']} sheets changed, with "
-            f"{counts['changes']} individual changes identified ({counts['high']} high significance). "
-            f"{counts['New']} sheet(s) are new and {counts['Withdrawn']} sheet(s) were withdrawn.")
-    if summary.get("key_risks"):
-        doc.add_heading("Key risks", level=2)
-        for k in summary["key_risks"]:
-            doc.add_paragraph(k, style="List Bullet")
-    if summary.get("recommended_actions"):
-        doc.add_heading("Recommended actions", level=2)
-        for k in summary["recommended_actions"]:
-            doc.add_paragraph(k, style="List Bullet")
-
-    # ---------------- 3 Register ----------------
-    landscape = _new_section(doc, True, project, REPORT_TITLE)
-    usable = _usable_width(landscape) / 360000  # EMU -> cm
-    doc.add_heading("3. Drawing register comparison", level=1)
+    # ---------------- 1 Register ----------------
+    doc.add_heading("1. Drawing register comparison", level=1)
     reg_rows = []
     for res in sorted(results, key=lambda r: (STATUS_ORDER.get(r["status"], 9), r.get("drawing_no") or "")):
         review = res.get("review") or {}
@@ -403,8 +296,17 @@ def build_report(job: dict, out_docx: str) -> str:
     _table(doc, ["Drawing no.", "Title", "Superseded rev", "Revised rev", "Status", "Changes", "Significance"],
            _scaled_widths([3.2, 9, 2.4, 2.4, 2.4, 1.8, 2.6], usable), reg_rows, sig_col=6)
 
-    # ---------------- 4 Detailed changes ----------------
-    doc.add_heading("4. Detailed changes by drawing", level=1)
+    # ---------------- 2 Detailed changes ----------------
+    doc.add_heading("2. Detailed changes by drawing", level=1)
+    legend = doc.add_paragraph()
+    for text, color in (("Overlay key: ", None), ("red", RGBColor(220, 30, 45)), (" linework was removed, ", None),
+                        ("blue", ADCO_BLUE), (" linework was added and grey is unchanged. Numbered boxes (R1, R2 "
+                                              "and so on) mark change regions, shown superseded (left) beside "
+                                              "revised (right).", None)):
+        run = legend.add_run(text)
+        if color is not None:
+            run.font.color.rgb = color
+            run.bold = True
     revised = [r for r in results if r["status"] == "Revised"]
     if not revised:
         doc.add_paragraph("No revised sheets contained changes.")
@@ -415,8 +317,8 @@ def build_report(job: dict, out_docx: str) -> str:
     withdrawn = [r for r in results if r["status"] == "Withdrawn"]
     errors = [r for r in results if r["status"] == "Error"]
 
-    # ---------------- 5 New and withdrawn ----------------
-    doc.add_heading("5. New and withdrawn sheets", level=1)
+    # ---------------- 3 New and withdrawn ----------------
+    doc.add_heading("3. New and withdrawn sheets", level=1)
     if not new_sheets and not withdrawn:
         doc.add_paragraph("No sheets were added to or withdrawn from the pack.")
     for res in new_sheets:
@@ -431,8 +333,8 @@ def build_report(job: dict, out_docx: str) -> str:
                [[r.get("drawing_no") or "(not read)", r.get("title") or "", r.get("old_rev") or ""]
                 for r in withdrawn])
 
-    # ---------------- 6 Clarifications ----------------
-    doc.add_heading("6. Items for clarification", level=1)
+    # ---------------- 4 Clarifications ----------------
+    doc.add_heading("4. Items for clarification", level=1)
     clar_rows = []
     for res in results:
         review = res.get("review") or {}
@@ -451,7 +353,7 @@ def build_report(job: dict, out_docx: str) -> str:
                [[r.get("drawing_no") or "", r.get("error") or ""] for r in errors])
 
     # ---------------- Limitations ----------------
-    doc.add_heading("7. Limitations", level=1)
+    doc.add_heading("5. Limitations", level=1)
     lims = [
         "This report supports, and does not replace, review of the revised drawings by the project team.",
         "Sheets are matched by drawing number read from the title block; check the register for any mismatch.",
@@ -472,7 +374,7 @@ def build_report(job: dict, out_docx: str) -> str:
 def _drawing_section(doc, res: dict, n: int, usable_cm: float):
     review = res.get("review") or {}
     dn = res.get("drawing_no") or "(number not read)"
-    doc.add_heading(f"4.{n} {dn} {res.get('title') or ''}".strip(), level=2)
+    doc.add_heading(f"2.{n} {dn} {res.get('title') or ''}".strip(), level=2)
     meta = doc.add_paragraph()
     r = meta.add_run(f"Revision {res.get('old_rev') or '?'} superseded by revision {res.get('new_rev') or '?'}")
     r.bold = True
