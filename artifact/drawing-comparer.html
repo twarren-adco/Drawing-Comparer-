@@ -126,6 +126,13 @@ summary .rv { color: var(--muted); font-size: 13px; }
 td.val { font-family: var(--mono); font-size: 12px; }
 .zoom { position: fixed; inset: 0; background: rgba(8, 14, 28, .9); display: flex; align-items: center; justify-content: center; z-index: 20; padding: max(20px, env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px)) max(20px, env(safe-area-inset-bottom, 0px)) max(20px, env(safe-area-inset-left, 0px)); cursor: zoom-out; }
 .zoom img { max-width: 100%; max-height: 100%; background: #fff; }
+details.proj { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 12px; }
+details.proj > summary { cursor: pointer; font-weight: bold; color: var(--blue-ink); }
+details.proj .grid { margin-top: 12px; }
+.check { flex-direction: row; align-items: center; gap: 8px; font-weight: normal; color: var(--fg); font-size: 14px; margin-top: 14px; }
+.check input { width: 18px; height: 18px; }
+.disc { font-size: 12px; color: var(--muted); }
+h3.group { color: var(--blue-ink); margin: 22px 0 10px; font-size: 17px; }
 footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 @media (max-width: 640px) {
   .band .wrap { flex-direction: column; align-items: flex-start; }
@@ -146,7 +153,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 <main class="wrap">
   <ol class="steps" id="steps">
     <li data-step="1" class="on"><span>1</span>Upload packs</li>
-    <li data-step="2"><span>2</span>Check sheet matching</li>
+    <li data-step="2"><span>2</span>Read and match</li>
     <li data-step="3"><span>3</span>Compare</li>
     <li data-step="4"><span>4</span>Report</li>
   </ol>
@@ -154,38 +161,37 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
   <div id="ai-note" class="note">Checking whether Claude review is available in this view…</div>
 
   <section id="s1" class="card">
-    <h2>Project details</h2>
-    <div class="grid">
-      <label for="f-project_name">Project name<input id="f-project_name" data-f="project_name" placeholder="e.g. Riverside Health Precinct"></label>
-      <label for="f-project_number">Project number<input id="f-project_number" data-f="project_number" placeholder="e.g. 4120"></label>
-      <label for="f-consultant">Consultant<input id="f-consultant" data-f="consultant" placeholder="e.g. architect or engineer"></label>
-      <label for="f-discipline">Discipline
-        <select id="f-discipline" data-f="discipline">
-          <option>Architectural</option><option>Structural</option><option>Civil</option><option>Mechanical</option>
-          <option>Electrical</option><option>Hydraulic</option><option>Fire</option><option>Landscape</option><option>Multi-discipline</option>
-        </select></label>
-      <label for="f-prepared_by">Prepared by<input id="f-prepared_by" data-f="prepared_by" placeholder="Your name"></label>
-      <label for="f-report_ref">Report reference<input id="f-report_ref" data-f="report_ref" placeholder="e.g. 4120-DM-RPT-001"></label>
-    </div>
+    <h2>Drawing packs</h2>
+    <p class="hint">Drop every discipline into each pack (architectural, structural, electrical and so on). Each sheet is identified from its title block and matched to the sheet that supersedes it, even if it has been renumbered.</p>
     <div class="drops">
       <div class="drop" id="drop-old" data-pack="old">
         <span class="tag">Superseded</span>
-        <h3>Superseded drawing pack</h3>
+        <h3>Superseded drawings</h3>
         <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
         <input id="in-old" type="file" accept="application/pdf,.pdf" multiple hidden>
         <ul class="files"></ul>
       </div>
       <div class="drop" id="drop-new" data-pack="new">
         <span class="tag rev">Revised</span>
-        <h3>Revised drawing pack</h3>
+        <h3>Revised drawings</h3>
         <p>Drop PDF files here or <button type="button" class="link">browse</button></p>
         <input id="in-new" type="file" accept="application/pdf,.pdf" multiple hidden>
         <ul class="files"></ul>
       </div>
     </div>
-    <p class="hint">A pack can be one combined PDF or one PDF per sheet. The drawings are processed in your browser; only the images and text sent for Claude review leave it.
+    <details class="proj" id="proj">
+      <summary>Project details <span class="hint">(read from the title blocks; change them only if needed)</span></summary>
+      <div class="grid">
+        <label for="f-project_name">Project name<input id="f-project_name" data-f="project_name" placeholder="Read from the drawings"></label>
+        <label for="f-project_number">Project number<input id="f-project_number" data-f="project_number" placeholder="Read from the drawings"></label>
+        <label for="f-prepared_by">Prepared by<input id="f-prepared_by" data-f="prepared_by" placeholder="Your name (remembered)"></label>
+        <label for="f-report_ref">Report reference<input id="f-report_ref" data-f="report_ref" placeholder="Optional"></label>
+      </div>
+    </details>
+    <label class="check" for="opt-review"><input type="checkbox" id="opt-review"> Let me check the sheet matching before comparing</label>
+    <p class="hint">The drawings are processed in your browser; only the images and text sent for Claude review leave it.
       Confidential information is not permitted in this tool under the ADCO AI Acceptable Use Policy. Check the Approved AI Tools Register if you are unsure how the drawings are classified.</p>
-    <div class="actions"><button id="b-read" class="btn" disabled>Read packs</button></div>
+    <div class="actions"><button id="b-read" class="btn" disabled>Compare packs</button></div>
   </section>
 
   <section id="s2" class="card" hidden>
@@ -195,7 +201,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
     </div>
     <p class="hint">Check that each superseded sheet is paired with the right revised sheet. Change a pairing with the lists, and correct any drawing number or revision that was misread.</p>
     <div class="scroll"><table id="pairs">
-      <thead><tr><th>Status</th><th>Superseded sheet</th><th></th><th>Revised sheet</th><th>Basis</th></tr></thead>
+      <thead><tr><th>Status</th><th>Discipline</th><th>Superseded sheet</th><th></th><th>Revised sheet</th><th>Matched by</th></tr></thead>
       <tbody></tbody>
     </table></div>
     <div class="actions">
@@ -223,6 +229,10 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
       </div>
       <p id="dl-note" class="hint" hidden></p>
       <div id="stats" class="stats"></div>
+      <details class="proj" id="match-sum"><summary>Sheet matching <span class="hint" id="match-hint"></span></summary>
+        <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Discipline</th><th>Superseded</th><th>Revised</th><th>Matched by</th></tr></thead><tbody id="match-body"></tbody></table></div>
+        <div class="actions"><button id="b-adjust" class="btn ghost">Adjust matching and re-run</button></div>
+      </details>
     </div>
     <div id="cards"></div>
   </section>
@@ -419,10 +429,44 @@ function identify(lines, W, H) {
   return { drawing_no: dn, revision: rev, title: title.slice(0, 120), hasText: true };
 }
 
-// ------------------------------------------------------------------ step 2: read and match
+// ------------------------------------------------------------------ step 2: read, identify and match
+const DISCIPLINES = ["Architectural", "Structural", "Civil", "Mechanical", "Electrical", "Hydraulic", "Fire", "Landscape", "Interior", "Other"];
+const DISC_CODES = [[/^(A|AR|ARC|ARCH)$/, "Architectural"], [/^(S|ST|STR|SE)$/, "Structural"], [/^(C|CV|CIV|CE)$/, "Civil"], [/^(M|ME|MECH|MS)$/, "Mechanical"],
+  [/^(E|EL|ELE|ELEC|EE)$/, "Electrical"], [/^(H|HY|HYD|P|PL|PLB)$/, "Hydraulic"], [/^(F|FP|FS|FIRE)$/, "Fire"], [/^(L|LA|LS|LAND)$/, "Landscape"], [/^(I|ID|INT)$/, "Interior"]];
+function guessDiscipline(dn) {
+  for (const part of String(dn || "").toUpperCase().split(/[-_.\s]+/)) {
+    const letters = part.replace(/\d+[A-Z]?$/, "");
+    for (const [re, d] of DISC_CODES) if (re.test(letters)) return d;
+  }
+  return "";
+}
+function dice(a, b) {
+  a = String(a || ""); b = String(b || "");
+  if (!a || !b) return 0; if (a === b) return 1;
+  const bg = (x) => { const m = new Map(); for (let i = 0; i < x.length - 1; i++) { const k = x.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
+  const A = bg(a), B = bg(b); let inter = 0; for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0);
+  return 2 * inter / Math.max(1, a.length - 1 + b.length - 1);
+}
+const normTitle = (t) => String(t || "").toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+// Small layout signature of a sheet (ink per cell, mean removed) for spotting renumbered sheets.
+function layoutSig(canvas) {
+  const gw = 48, gh = 34, c = document.createElement("canvas"); c.width = gw; c.height = gh;
+  const ctx = c.getContext("2d", { willReadFrequently: true }); ctx.drawImage(canvas, 0, 0, gw, gh);
+  const d = ctx.getImageData(0, 0, gw, gh).data, v = new Float32Array(gw * gh);
+  let m = 0; for (let i = 0; i < v.length; i++) { v[i] = 255 - d[i * 4]; m += v[i]; } m /= v.length;
+  let n = 0; for (let i = 0; i < v.length; i++) { v[i] -= m; n += v[i] * v[i]; } n = Math.sqrt(n) || 1;
+  for (let i = 0; i < v.length; i++) v[i] /= n;
+  return v;
+}
+const cosine = (a, b) => { if (!a || !b) return 0; let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return Math.max(0, s); };
+const mode = (arr) => { const m = new Map(); for (const v of arr) if (v) m.set(v, (m.get(v) || 0) + 1); let best = "", n = 0; for (const [k, c] of m) if (c > n) { best = k; n = c; } return best; };
+function remember(k, v) { try { localStorage.setItem(`adco-dc-${k}`, v); } catch (e) { /* storage unavailable */ } }
+function recall(k) { try { return localStorage.getItem(`adco-dc-${k}`) || ""; } catch (e) { return ""; } }
+(() => { const v = recall("prepared_by"); if (v) $("#f-prepared_by").value = v; })();
+
 async function readPacks() {
-  S.project = {};
-  $$("#s1 [data-f]").forEach((el) => { if (el.value.trim()) S.project[el.dataset.f] = el.value.trim(); });
+  remember("prepared_by", $("#f-prepared_by").value.trim());
+  Object.assign(S, { docs: {}, sheets: { old: [], new: [] }, pairs: [], results: [], report: null, stop: false });
   setStep(3); $("#p-title").textContent = "Reading drawing packs"; $("#log").textContent = "";
   try {
     const total = S.files.old.length + S.files.new.length; let done = 0;
@@ -435,50 +479,131 @@ async function readPacks() {
           const page = await doc.getPage(p + 1);
           const { W, H } = pageSize(page);
           const id = identify(await textLines(page), W, H);
-          const thumb = await toBlob(await renderPage(page, scaleForEdge(page, 520)), "image/jpeg", 0.8);
+          const tc = await renderPage(page, scaleForEdge(page, 520));
           const idx = S.sheets[pack].length;
           S.sheets[pack].push({ pack, index: idx, key: `${pack}:${idx}`, docId, pageNo: p, file: f.name, W, H,
-            drawing_no: id.drawing_no, revision: id.revision, title: id.title, hasText: id.hasText, thumb: URL.createObjectURL(thumb) });
-          progress((done + (p + 1) / doc.numPages) / total, `Reading ${f.name}, sheet ${p + 1} of ${doc.numPages}`);
+            drawing_no: id.drawing_no, revision: id.revision, title: id.title, hasText: id.hasText, discipline: guessDiscipline(id.drawing_no),
+            consultant: "", project_name: "", project_number: "", sig: layoutSig(tc), thumb: URL.createObjectURL(await toBlob(tc, "image/jpeg", 0.8)) });
+          progress(0.3 * (done + (p + 1) / doc.numPages) / total, `Reading ${f.name}, sheet ${p + 1} of ${doc.numPages}`);
         }
         done++;
         log(`${pack === "old" ? "Superseded" : "Revised"}: ${f.name}, ${doc.numPages} sheet(s).`);
       }
     }
-    const missing = [...S.sheets.old, ...S.sheets.new].filter((s) => !s.drawing_no);
-    if (missing.length && S.aiOn) { log(`Reading ${missing.length} title block(s) with Claude.`); await readTitleBlocksAI(missing); }
+    const all = [...S.sheets.old, ...S.sheets.new];
+    if (S.aiOn) { log(`Reading ${all.length} title block(s) with Claude.`); await readTitleBlocksAI(all); }
+    for (const s of all) if (!DISCIPLINES.includes(s.discipline)) s.discipline = guessDiscipline(s.drawing_no) || "Other";
+    autofillProject(all);
     S.pairs = matchSheets(S.sheets.old, S.sheets.new);
-    log(`Matched ${S.pairs.filter((p) => p.old && p.new).length} sheet pair(s).`);
-    renderPairs(); setStep(2);
+    if (S.aiOn) await aiMatchLeftovers();
+    sortPairs();
+    const m = S.pairs.filter((p) => p.old && p.new).length, nw = S.pairs.filter((p) => !p.old).length, gone = S.pairs.filter((p) => !p.new).length;
+    const discs = [...new Set(all.map((s) => s.discipline))];
+    log(`Disciplines: ${discs.join(", ")}. Matched ${m} sheet pair(s); ${nw} new and ${gone} withdrawn sheet(s).`);
+    if ($("#opt-review").checked) { renderPairs(); setStep(2); }
+    else await runComparison();
   } catch (e) {
     console.error(e);
     showError(`Could not read the drawing packs. Check that each file is a PDF that opens normally. (${e?.message || e})`);
   }
 }
+
+async function titleBlockBlob(s) {
+  const page = await getPage(s.key);
+  const { W, H } = pageSize(page);
+  const clip = W >= H ? { x: W * 0.55, y: H * 0.35, w: W * 0.45, h: H * 0.65 } : { x: W * 0.3, y: H * 0.6, w: W * 0.7, h: H * 0.4 };
+  return toBlob(await renderPage(page, Math.min(300 / 72, 1500 / Math.max(clip.w, clip.h)), clip));
+}
 async function readTitleBlocksAI(sheets) {
-  for (const s of sheets) {
+  const per = Math.max(1, Math.min(S.imgLimit, 12));
+  for (let i = 0; i < sheets.length && S.aiOn; i += per) {
+    const batch = sheets.slice(i, i + per), imgs = [];
+    for (const s of batch) imgs.push(await titleBlockBlob(s));
+    progress(0.3 + 0.1 * i / sheets.length, `Reading title blocks ${i + 1}-${i + batch.length} of ${sheets.length}`);
+    const hints = batch.map((s, k) => `Image ${k + 1}: the PDF text layer suggests drawing number "${s.drawing_no}", revision "${s.revision}", title "${s.title}".`).join("\n");
+    const prompt = `Each image is the title block area of a construction drawing, numbered 1 to ${batch.length} in the order given. For each image read:
+- drawing_no: the drawing number
+- revision: the current revision (the title block revision, or the latest entry in the revision table)
+- title: the drawing title
+- discipline: one of ${JSON.stringify(DISCIPLINES)}
+- consultant: the design firm or consultant named on the title block
+- project_name and project_number
+Copy values exactly as printed. Use "" for anything not legible. Hints from the PDF text layer (may be wrong or empty):
+${hints}
+Reply with only a JSON array of ${batch.length} objects: [{"image": 1, "drawing_no": "", "revision": "", "title": "", "discipline": "", "consultant": "", "project_name": "", "project_number": ""}]`;
     try {
-      const page = await getPage(s.key);
-      const { W, H } = pageSize(page);
-      const clip = W >= H ? { x: W * 0.62, y: H * 0.55, w: W * 0.38, h: H * 0.45 } : { x: W * 0.35, y: H * 0.72, w: W * 0.65, h: H * 0.28 };
-      const c = await renderPage(page, Math.min(300 / 72, 1400 / Math.max(clip.w, clip.h)), clip);
-      const r = await S.sample.json(
-        'This image is the title block area of a construction drawing. Reply with only JSON: {"drawing_no": "...", "revision": "...", "title": "..."} giving the drawing number, the current revision (the title block revision or the latest revision table entry) and the drawing title exactly as printed. Use "" for anything not legible.',
-        { images: [await toBlob(c)], modelTier: "quick" });
-      for (const k of ["drawing_no", "revision", "title"]) if (typeof r?.[k] === "string") s[k] = r[k].trim().slice(0, 120);
-    } catch (e) { if (e?.code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so it is off for this comparison."); return; } }
+      const arr = await S.sample.json(prompt, { images: imgs, modelTier: "default" });
+      for (const r of Array.isArray(arr) ? arr : []) {
+        const s = batch[(+r?.image || 0) - 1]; if (!s) continue;
+        for (const k of ["drawing_no", "revision", "title", "consultant", "project_name", "project_number"]) if (typeof r[k] === "string" && r[k].trim()) s[k] = r[k].trim().slice(0, 120);
+        if (DISCIPLINES.includes(r.discipline)) s.discipline = r.discipline;
+      }
+    } catch (e) {
+      if (e?.code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so it is off for this comparison."); return; }
+      log(`Title block reading with Claude failed for one batch (${e?.code || "error"}); using the text layer.`);
+    }
   }
 }
+function autofillProject(all) {
+  const fill = (id, v) => { const el = $(id); if (!el.value.trim() && v) el.value = v; };
+  fill("#f-project_name", mode(all.map((s) => s.project_name)));
+  fill("#f-project_number", mode(all.map((s) => s.project_number)));
+  S.project = {};
+  $$("#s1 [data-f]").forEach((el) => { if (el.value.trim()) S.project[el.dataset.f] = el.value.trim(); });
+  S.consultants = {};
+  for (const d of DISCIPLINES) { const c = mode(all.filter((s) => s.discipline === d).map((s) => s.consultant)); if (c) S.consultants[d] = c; }
+  if (S.project.project_name) log(`Project: ${S.project.project_name}${S.project.project_number ? " (" + S.project.project_number + ")" : ""}.`);
+}
+
 const normNo = (v) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
 function matchSheets(old, neu) {
   const pairs = [], usedO = new Set(), usedN = new Set(), byNo = {};
+  const add = (o, n, basis, conf) => { pairs.push({ old: o.key, new: n.key, basis, conf }); usedO.add(o.key); usedN.add(n.key); };
+  // 1. Same drawing number.
   for (const s of old) if (s.drawing_no) (byNo[normNo(s.drawing_no)] ||= []).push(s);
-  for (const s of neu) { const l = byNo[normNo(s.drawing_no)]; if (s.drawing_no && l?.length) { const o = l.shift(); pairs.push({ old: o.key, new: s.key, basis: "drawing number" }); usedO.add(o.key); usedN.add(s.key); } }
-  const ro = old.filter((s) => !usedO.has(s.key) && !s.drawing_no), rn = neu.filter((s) => !usedN.has(s.key) && !s.drawing_no);
-  if (ro.length && ro.length === rn.length) ro.forEach((o, i) => { pairs.push({ old: o.key, new: rn[i].key, basis: "sheet order" }); usedO.add(o.key); usedN.add(rn[i].key); });
-  for (const s of neu) if (!usedN.has(s.key)) pairs.push({ old: null, new: s.key, basis: "new sheet" });
-  for (const s of old) if (!usedO.has(s.key)) pairs.push({ old: s.key, new: null, basis: "withdrawn sheet" });
+  for (const s of neu) { const l = byNo[normNo(s.drawing_no)]; if (s.drawing_no && l?.length) add(l.shift(), s, "Same drawing number", "High"); }
+  // 2. Renumbered or retitled: title, number and layout similarity within a discipline.
+  const cands = [];
+  for (const o of old) { if (usedO.has(o.key)) continue;
+    for (const n of neu) { if (usedN.has(n.key)) continue;
+      if (o.discipline && n.discipline && o.discipline !== n.discipline && o.discipline !== "Other" && n.discipline !== "Other") continue;
+      const t = dice(normTitle(o.title), normTitle(n.title)), num = dice(normNo(o.drawing_no), normNo(n.drawing_no)), v = cosine(o.sig, n.sig);
+      cands.push({ o, n, t, v, score: 0.45 * t + 0.2 * num + 0.35 * v }); } }
+  cands.sort((a, b) => b.score - a.score);
+  for (const c of cands) if (c.score >= 0.6 && !usedO.has(c.o.key) && !usedN.has(c.n.key))
+    add(c.o, c.n, `Likely renumbered or retitled (title ${Math.round(c.t * 100)}%, layout ${Math.round(c.v * 100)}% similar)`, "Medium");
+  for (const s of neu) if (!usedN.has(s.key)) pairs.push({ old: null, new: s.key, basis: "New sheet", conf: "High" });
+  for (const s of old) if (!usedO.has(s.key)) pairs.push({ old: s.key, new: null, basis: "Withdrawn sheet", conf: "High" });
   return pairs;
+}
+async function aiMatchLeftovers() {
+  const lo = S.pairs.filter((p) => p.old && !p.new).map((p) => sheetByKey(p.old)), ln = S.pairs.filter((p) => p.new && !p.old).map((p) => sheetByKey(p.new));
+  if (!lo.length || !ln.length) return;
+  const row = (s, id) => `${id}: drawing ${s.drawing_no || "(not read)"}, rev ${s.revision || "?"}, "${s.title || ""}", ${s.discipline}`;
+  const prompt = `These construction drawing sheets did not match by drawing number. Some revised sheets may supersede a superseded sheet that was renumbered, retitled or split. Pair a superseded sheet with the revised sheet that replaces it only when you are confident, for example the same title and discipline with a changed number. Leave the rest unpaired.
+Superseded sheets:
+${lo.map((s, i) => row(s, "S" + (i + 1))).join("\n")}
+Revised sheets:
+${ln.map((s, i) => row(s, "R" + (i + 1))).join("\n")}
+Reply with only a JSON array, empty if nothing pairs: [{"superseded": "S1", "revised": "R2", "reason": "short reason"}]`;
+  try {
+    const arr = await S.sample.json(prompt, { modelTier: "default" });
+    let n = 0;
+    for (const r of Array.isArray(arr) ? arr : []) {
+      const o = lo[(parseInt(String(r?.superseded).replace(/\D/g, ""), 10) || 0) - 1], nn = ln[(parseInt(String(r?.revised).replace(/\D/g, ""), 10) || 0) - 1];
+      if (!o || !nn) continue;
+      const io = S.pairs.findIndex((p) => p.old === o.key && !p.new), inn = S.pairs.findIndex((p) => p.new === nn.key && !p.old);
+      if (io < 0 || inn < 0) continue;
+      S.pairs = S.pairs.filter((_, i) => i !== io && i !== inn);
+      S.pairs.push({ old: o.key, new: nn.key, basis: `Claude: ${String(r.reason || "same sheet, renumbered").slice(0, 120)}`, conf: "Medium" }); n++;
+    }
+    if (n) log(`Claude matched ${n} renumbered or retitled sheet(s).`);
+  } catch (e) { if (e?.code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so it is off for this comparison."); } }
+}
+function sortPairs() {
+  const di = (p) => DISCIPLINES.indexOf((sheetByKey(p.new) || sheetByKey(p.old)).discipline);
+  const no = (p) => (sheetByKey(p.new) || sheetByKey(p.old)).drawing_no || "";
+  S.pairs.sort((a, b) => (di(a) - di(b)) || no(a).localeCompare(no(b), undefined, { numeric: true }));
 }
 function sheetLabel(s) { return `${s.drawing_no || "(no number)"}  rev ${s.revision || "?"}${s.title ? "  " + s.title : ""}  [${s.file} p${s.pageNo + 1}]`; }
 function renderPairs() {
@@ -493,7 +618,8 @@ function renderPairs() {
   };
   tb.innerHTML = S.pairs.map((p, i) => {
     const k = p.old && p.new ? ["p-ok", "Matched"] : p.new ? ["p-new", "New"] : ["p-gone", "Withdrawn"];
-    return `<tr><td><span class="pill ${k[0]}">${k[1]}</span></td><td>${cell("old", p.old, i)}</td><td>→</td><td>${cell("new", p.new, i)}</td><td>${esc(p.basis)}</td></tr>`;
+    const s = sheetByKey(p.new) || sheetByKey(p.old);
+    return `<tr><td><span class="pill ${k[0]}">${k[1]}</span></td><td>${esc(s.discipline)}</td><td>${cell("old", p.old, i)}</td><td>→</td><td>${cell("new", p.new, i)}</td><td>${esc(p.basis)}</td></tr>`;
   }).join("");
   S.pairs.forEach((p, i) => { $(`#sel-old-${i}`).value = p.old || ""; $(`#sel-new-${i}`).value = p.new || ""; });
   $$("select", tb).forEach((sel) => sel.addEventListener("change", onPairChange));
@@ -503,9 +629,14 @@ function renderPairs() {
 function onPairChange(e) {
   const sel = e.target, pack = sel.dataset.pack;
   if (sel.value) $$(`#pairs select[data-pack="${pack}"]`).forEach((o) => { if (o !== sel && o.value === sel.value) o.value = ""; });
-  const rows = $$("#pairs tbody tr").map((tr) => ({ old: $('select[data-pack="old"]', tr).value || null, new: $('select[data-pack="new"]', tr).value || null, basis: "manual" }));
+  const prev = S.pairs;
+  const rows = $$("#pairs tbody tr").map((tr, i) => {
+    const old = $('select[data-pack="old"]', tr).value || null, nw = $('select[data-pack="new"]', tr).value || null;
+    const same = prev[i] && prev[i].old === old && prev[i].new === nw;
+    return { old, new: nw, basis: same ? prev[i].basis : "Set manually", conf: "High" };
+  });
   const used = new Set(rows.flatMap((r) => [r.old, r.new]).filter(Boolean));
-  for (const pk of ["old", "new"]) for (const s of S.sheets[pk]) if (!used.has(s.key)) rows.push({ old: pk === "old" ? s.key : null, new: pk === "new" ? s.key : null, basis: "manual" });
+  for (const pk of ["old", "new"]) for (const s of S.sheets[pk]) if (!used.has(s.key)) rows.push({ old: pk === "old" ? s.key : null, new: pk === "new" ? s.key : null, basis: pk === "old" ? "Withdrawn sheet" : "New sheet", conf: "High" });
   S.pairs = rows.filter((r) => r.old || r.new);
   renderPairs();
 }
@@ -748,7 +879,7 @@ async function reviewWithClaude(meta, cmp, crops) {
   const tcTxt = cmp.tc.map(fmtTC).join("\n").slice(0, 60000) || "None (the sheet may be scanned, or no text changed).";
   const prompt = `${REVIEW_RULES}
 
-Drawing ${meta.drawing_no || "(number not read)"} ${meta.title || ""}. Superseded revision ${meta.old_rev || "unknown"}; revised ${meta.new_rev || "unknown"}. Project: ${S.project.project_name || "not stated"}. Discipline: ${S.project.discipline || "not stated"}.
+Drawing ${meta.drawing_no || "(number not read)"} ${meta.title || ""}. Superseded revision ${meta.old_rev || "unknown"}; revised ${meta.new_rev || "unknown"}. Project: ${S.project.project_name || "not stated"}. Discipline: ${meta.discipline || "not stated"}. Consultant: ${meta.consultant || "not stated"}.
 
 Images, in order: 1 = superseded sheet (full), 2 = revised sheet (full), 3 = change overlay, then one close-up per region in this order: ${crops.map((c) => c.id).join(", ") || "none"}.
 
@@ -828,7 +959,8 @@ async function runComparison() {
   for (const pair of S.pairs) {
     if (S.stop) break;
     const o = sheetByKey(pair.old), n = sheetByKey(pair.new), ref = n || o;
-    const res = { drawing_no: ref.drawing_no, title: ref.title, old_rev: o?.revision || "", new_rev: n?.revision || "", status: "", review: null, crops: [], overlay: null, image: null };
+    const res = { drawing_no: ref.drawing_no, title: ref.title, old_rev: o?.revision || "", new_rev: n?.revision || "", status: "", review: null, crops: [], overlay: null, image: null,
+      discipline: ref.discipline || "Other", consultant: S.consultants?.[ref.discipline] || ref.consultant || "", basis: pair.basis, old_no: o?.drawing_no || "", old_title: o?.title || "" };
     S.results.push(res);
     progress(done / S.pairs.length, `Comparing ${ref.drawing_no || "sheet"} (${done + 1} of ${S.pairs.length})`);
     try {
@@ -879,10 +1011,15 @@ function renderResults() {
   const changes = R.flatMap((r) => r.review?.changes || []), high = changes.filter((c) => c.significance === "High").length;
   $("#stats").innerHTML = [[R.length, "Sheets compared"], [count("Revised"), "Sheets revised"], [changes.length, "Changes identified"], [high, "High significance", "hi"], [count("New"), "New sheets"], [count("Withdrawn"), "Withdrawn sheets"]]
     .map(([n, l, c]) => `<div class="stat ${c || ""}"><b>${n}</b><span>${l}</span></div>`).join("");
+  const renum = R.filter((r) => r.basis && !/^(Same drawing number|New sheet|Withdrawn sheet)$/.test(r.basis)).length;
+  $("#match-hint").textContent = `(${R.filter((r) => r.status !== "New" && r.status !== "Withdrawn").length} matched, ${renum} renumbered or retitled, ${count("New")} new, ${count("Withdrawn")} withdrawn)`;
+  $("#match-body").innerHTML = R.map((r) => `<tr><td>${esc(r.discipline)}</td><td>${r.status === "New" ? "-" : esc((r.old_no || r.drawing_no) + " rev " + (r.old_rev || "?"))}</td><td>${r.status === "Withdrawn" ? "-" : esc(r.drawing_no + " rev " + (r.new_rev || "?"))}</td><td>${esc(r.basis)}</td></tr>`).join("");
   const order = { Revised: 0, New: 1, Withdrawn: 2, Error: 3, Unchanged: 4 };
-  const sorted = [...R].sort((a, b) => (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
+  const sorted = [...R].sort((a, b) => (DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline)) || (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
   const cards = $("#cards"); cards.innerHTML = "";
+  let lastDisc = null;
   for (const r of sorted) {
+    if (r.discipline !== lastDisc) { lastDisc = r.discipline; const h = document.createElement("h3"); h.className = "group"; h.textContent = r.discipline + (r.consultant ? `  |  ${r.consultant}` : ""); cards.append(h); }
     const rv = r.review || {}, ch = rv.changes || [], sig = rv.overall_significance || rv.significance || "";
     const d = document.createElement("details"); d.className = "dwg";
     const kind = r.status === "Revised" ? "p-ok" : r.status === "New" ? "p-new" : "p-gone";
@@ -890,6 +1027,7 @@ function renderResults() {
       <span class="pill ${kind}">${esc(r.status)}${r.status === "Revised" ? ` · ${ch.length}` : ""}</span>${sig && sig !== "None" ? `<span class="pill p-${esc(sig)}">${esc(sig)}</span>` : ""}</summary><div class="body">`;
     if (r.error) html += `<p class="hint">Error: ${esc(r.error)}</p>`;
     if (r.aiNote) html += `<p class="hint">${esc(r.aiNote)}; descriptions come from text and linework differences.</p>`;
+    if (r.old_no && r.old_no !== r.drawing_no) html += `<p class="hint">Supersedes ${esc(r.old_no)} ${esc(r.old_title)} (${esc(r.basis)}).</p>`;
     if (rv.revision_note) html += `<p><b>Consultant revision note:</b> ${esc(rv.revision_note)}</p>`;
     if (rv.summary) html += `<p>${esc(rv.summary)}</p>`;
     if (rv.description) html += `<p>${esc(rv.description)}</p>`;
@@ -912,6 +1050,7 @@ function renderResults() {
 function zoomable(img) {
   img.addEventListener("click", () => { const z = document.createElement("div"); z.className = "zoom"; const i = new Image(); i.src = img.src; i.alt = ""; z.append(i); z.addEventListener("click", () => z.remove()); document.body.append(z); });
 }
+$("#b-adjust").addEventListener("click", () => { renderPairs(); setStep(2); });
 $("#b-docx").addEventListener("click", async () => {
   const note = $("#dl-note");
   if (!S.report) return;
@@ -958,35 +1097,50 @@ async function buildReport() {
   // 1. Register
   kids.push(h1("1. Drawing register comparison"));
   const order = { Revised: 0, New: 1, Withdrawn: 2, Unchanged: 3, Error: 4 };
-  const reg = [...R].sort((a, b) => (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
-  kids.push(table(["Drawing no.", "Title", "Superseded rev", "Revised rev", "Status", "Changes", "Significance"], [3.2, 9, 2.4, 2.4, 2.4, 1.8, 2.6],
-    reg.map((r) => [r.drawing_no || "(not read)", r.title || "", r.old_rev || "-", r.new_rev || "-", r.status, r.status === "Revised" ? String(r.review?.changes?.length || 0) : "-",
-      r.review?.overall_significance && r.review.overall_significance !== "None" ? r.review.overall_significance : r.status === "New" ? (r.review?.significance || "-") : "-"]), 6));
+  const reg = [...R].sort((a, b) => (DISCIPLINES.indexOf(a.discipline) - DISCIPLINES.indexOf(b.discipline)) || (order[a.status] - order[b.status]) || String(a.drawing_no).localeCompare(String(b.drawing_no), undefined, { numeric: true }));
+  kids.push(table(["Discipline", "Drawing no.", "Title", "Supersedes", "Superseded rev", "Revised rev", "Status", "Changes", "Significance"], [2.6, 2.8, 7, 2.8, 2, 2, 2.2, 1.6, 2.4],
+    reg.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.status === "New" || r.status === "Withdrawn" ? "-" : (r.old_no && r.old_no !== r.drawing_no ? r.old_no : "Same number"), r.old_rev || "-", r.new_rev || "-", r.status,
+      r.status === "Revised" ? String(r.review?.changes?.length || 0) : "-",
+      r.review?.overall_significance && r.review.overall_significance !== "None" ? r.review.overall_significance : r.status === "New" ? (r.review?.significance || "-") : "-"]), 8));
+  const renum = reg.filter((r) => r.old_no && r.old_no !== r.drawing_no);
+  if (renum.length) kids.push(para(`${renum.length} sheet(s) were matched to a superseded sheet with a different number or title. Check these pairings: ${renum.map((r) => `${r.old_no} to ${r.drawing_no}`).join("; ")}.`, { run: { italics: true, color: CHAR } }));
   // 2. Detailed changes
   kids.push(new Paragraph({ children: [], pageBreakBefore: true }), h1("2. Detailed changes by drawing"));
   kids.push(new Paragraph({ spacing: { after: 160 }, children: [run("Overlay key: "), run("red", { bold: true, color: "DC1E2D" }), run(" linework was removed, "), run("blue", { bold: true, color: BLUE }),
     run(" linework was added and grey is unchanged. Numbered boxes (R1, R2 and so on) mark change regions, shown superseded (left) beside revised (right).")] }));
   const revised = reg.filter((r) => r.status === "Revised");
+  const label = (t) => new Paragraph({ keepNext: true, spacing: { before: 160, after: 80 }, children: [run(t, { bold: true, color: CHAR, size: 21 })] });
   if (!revised.length) kids.push(para("No revised sheets contained changes."));
-  for (const [n, r] of revised.entries()) {
-    const rv = r.review, dn = r.drawing_no || "(number not read)";
-    if (n) kids.push(new Paragraph({ children: [], pageBreakBefore: true }));
-    kids.push(h2(`2.${n + 1} ${dn} ${r.title || ""}`.trim()));
-    kids.push(new Paragraph({ spacing: { after: 120 }, children: [run(`Revision ${r.old_rev || "?"} superseded by revision ${r.new_rev || "?"}`, { bold: true, color: CHAR }), run(`   |   Overall significance: ${rv.overall_significance}`)] }));
-    if (rv.revision_note) kids.push(para(`Consultant revision note: ${rv.revision_note}`));
-    if (rv.summary) kids.push(para(rv.summary));
-    if (r.aiNote) kids.push(para(`${r.aiNote}; descriptions come from text and linework differences and need checking.`, { run: { italics: true, color: CHAR } }));
-    if (rv.superseded_review) { kids.push(h3("Superseded sheet review")); kids.push(para(rv.superseded_review)); }
-    kids.push(h3("Change schedule"));
-    kids.push(table(["Ref", "Location", "Category", "Type", "Description", "Previous", "Revised", "Clouded", "Impact", "Significance"], [2.2, 3, 2.2, 1.6, 6.4, 2.6, 2.6, 1.5, 2.2, 2],
-      rv.changes.map((c, i) => [`${dn}/${String(i + 1).padStart(2, "0")}`, c.location, c.category, c.change_type, c.description, c.previous || "-", c.revised || "-", c.clouded, c.impacts.join(", ") || "-", c.significance]), 9, 15));
-    if (r.overlay) { kids.push(h3("Change overlay")); kids.push(await picture(r.overlay, Math.min(usableCm, 24), 13.5)); }
-    if (r.crops.length) {
-      kids.push(h3("Changed regions"));
-      for (const c of r.crops) {
-        const refs = rv.changes.map((ch, i) => (ch.region === c.id ? `${dn}/${String(i + 1).padStart(2, "0")}` : null)).filter(Boolean);
-        kids.push(new Paragraph({ keepNext: true, children: [run(`Region ${c.id}${refs.length ? `  (changes ${refs.join(", ")})` : ""}`, { bold: true, color: BLUE })] }));
-        kids.push(await picture(c.canvas, Math.min(usableCm, 24), 7.6));
+  let gi = 0, first = true;
+  for (const disc of DISCIPLINES) {
+    const group = revised.filter((r) => r.discipline === disc);
+    if (!group.length) continue;
+    gi++;
+    const cons = S.consultants?.[disc];
+    if (!first) kids.push(new Paragraph({ children: [], pageBreakBefore: true }));
+    kids.push(h2(`2.${gi} ${disc}${cons ? " | " + cons : ""}`));
+    for (const [n, r] of group.entries()) {
+      const rv = r.review, dn = r.drawing_no || "(number not read)";
+      if (n) kids.push(new Paragraph({ children: [], pageBreakBefore: true }));
+      first = false;
+      kids.push(h3(`2.${gi}.${n + 1} ${dn} ${r.title || ""}`.trim()));
+      kids.push(new Paragraph({ spacing: { after: 120 }, children: [run(`Revision ${r.old_rev || "?"} superseded by revision ${r.new_rev || "?"}`, { bold: true, color: CHAR }), run(`   |   Overall significance: ${rv.overall_significance}`)] }));
+      if (r.old_no && r.old_no !== r.drawing_no) kids.push(para(`Supersedes ${r.old_no} ${r.old_title || ""} (${r.basis}).`, { run: { italics: true, color: CHAR } }));
+      if (rv.revision_note) kids.push(para(`Consultant revision note: ${rv.revision_note}`));
+      if (rv.summary) kids.push(para(rv.summary));
+      if (r.aiNote) kids.push(para(`${r.aiNote}; descriptions come from text and linework differences and need checking.`, { run: { italics: true, color: CHAR } }));
+      if (rv.superseded_review) { kids.push(label("Superseded sheet review")); kids.push(para(rv.superseded_review)); }
+      kids.push(label("Change schedule"));
+      kids.push(table(["Ref", "Location", "Category", "Type", "Description", "Previous", "Revised", "Clouded", "Impact", "Significance"], [2.2, 3, 2.2, 1.6, 6.4, 2.6, 2.6, 1.5, 2.2, 2],
+        rv.changes.map((c, i) => [`${dn}/${String(i + 1).padStart(2, "0")}`, c.location, c.category, c.change_type, c.description, c.previous || "-", c.revised || "-", c.clouded, c.impacts.join(", ") || "-", c.significance]), 9, 15));
+      if (r.overlay) { kids.push(label("Change overlay")); kids.push(await picture(r.overlay, Math.min(usableCm, 24), 13.5)); }
+      if (r.crops.length) {
+        kids.push(label("Changed regions"));
+        for (const c of r.crops) {
+          const refs = rv.changes.map((ch, i) => (ch.region === c.id ? `${dn}/${String(i + 1).padStart(2, "0")}` : null)).filter(Boolean);
+          kids.push(new Paragraph({ keepNext: true, children: [run(`Region ${c.id}${refs.length ? `  (changes ${refs.join(", ")})` : ""}`, { bold: true, color: BLUE })] }));
+          kids.push(await picture(c.canvas, Math.min(usableCm, 24), 7.6));
+        }
       }
     }
   }
@@ -995,11 +1149,11 @@ async function buildReport() {
   kids.push(new Paragraph({ children: [], pageBreakBefore: true }), h1("3. New and withdrawn sheets"));
   if (!news.length && !gone.length) kids.push(para("No sheets were added to or withdrawn from the pack."));
   for (const r of news) {
-    kids.push(h2(`New: ${r.drawing_no || "(number not read)"} ${r.title || ""}`.trim()));
+    kids.push(h2(`New: ${r.drawing_no || "(number not read)"} ${r.title || ""} (${r.discipline})`.trim()));
     kids.push(para(r.review?.description || "New sheet in the revised pack. Review it in full."));
     if (r.image) kids.push(await picture(r.image, 22, 13));
   }
-  if (gone.length) { kids.push(h2("Withdrawn sheets")); kids.push(table(["Drawing no.", "Title", "Last revision"], [4, 14, 3], gone.map((r) => [r.drawing_no || "(not read)", r.title || "", r.old_rev || ""]))); }
+  if (gone.length) { kids.push(h2("Withdrawn sheets")); kids.push(table(["Discipline", "Drawing no.", "Title", "Last revision"], [3, 4, 12, 3], gone.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.old_rev || ""]))); }
   // 4. Clarifications
   kids.push(h1("4. Items for clarification"));
   const clar = [];
@@ -1020,7 +1174,7 @@ async function buildReport() {
 
   const title = "Drawing revision comparison report";
   const header = new Header({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: twip(usableCm) }], children: [
-    run(title, { size: 16, color: CHAR }), ...(P.project_name ? [run(`  |  ${P.project_name}`, { size: 16, bold: true, color: BLUE })] : []),
+    run(title, { size: 16, color: CHAR }), ...(P.project_name || P.project_number ? [run(`  |  ${[P.project_name, P.project_number].filter(Boolean).join(" ")}`, { size: 16, bold: true, color: BLUE })] : []),
     new TextRun({ text: "\t" }), new ImageRun({ data: logo, transformation: { width: Math.round(1.1 * CM * 572 / 694), height: Math.round(1.1 * CM) } })] })] });
   const footer = new Footer({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: twip(usableCm) }], children: [
     run(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${new Date().toLocaleDateString("en-AU", { day: "numeric", month: "long", year: "numeric" })} | Uncontrolled when printed`, { size: 16, color: CHAR }),
