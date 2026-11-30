@@ -19,7 +19,7 @@ New sheets are described and withdrawn sheets are listed. Sheets with no differe
 
 `artifact/` holds a version of the comparer that runs entirely in the browser as a claude.ai artifact, with no server or API key. It uses the viewer's claude.ai account for the Claude review and saves the Word report to their computer.
 
-Edit `artifact/drawing-comparer.src.html`, then run `python3 artifact/build.py` to embed the ADCO logos and produce `artifact/adco-drawing-comparer.html`, which is the page that gets published. `artifact/drawing-comparer.html` is the earlier published version, kept unchanged. Comparisons are saved in the browser (IndexedDB), so reloading or updating the page offers to reopen the last one.
+Edit `artifact/drawing-comparer.src.html`, then run `python3 artifact/build.py` to embed the ADCO logos and produce `artifact/adco-drawing-comparer.html`, which is the page that gets published. Comparisons are saved in the browser (IndexedDB), so reloading or updating the page offers to reopen the last one.
 
 ## Run the server version
 
