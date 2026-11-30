@@ -843,11 +843,25 @@ function findRegions(rem, add, W, H, maxRegions) {
 function textChanges(oldLines, newLines, oW, oH, nW, nH, limit = 400) {
   const O = oldLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / oW, y: (l.y0 + l.y1) / 2 / oH, b: [l.x0 / oW, l.y0 / oH, l.x1 / oW, l.y1 / oH] }));
   const N = newLines.map((l) => ({ t: l.str, x: (l.x0 + l.x1) / 2 / nW, y: (l.y0 + l.y1) / 2 / nH, b: [l.x0 / nW, l.y0 / nH, l.x1 / nW, l.y1 / nH] }));
-  const count = (arr) => arr.reduce((m, l) => m.set(l.t, (m.get(l.t) || 0) + 1), new Map());
-  const oc = count(O), nc = count(N), oc2 = new Map(oc), nc2 = new Map(nc);
-  const removed = [], added = [];
-  for (const l of O) if ((oc2.get(l.t) || 0) > (nc.get(l.t) || 0)) { removed.push(l); oc2.set(l.t, oc2.get(l.t) - 1); }
-  for (const l of N) if ((nc2.get(l.t) || 0) > (oc.get(l.t) || 0)) { added.push(l); nc2.set(l.t, nc2.get(l.t) - 1); }
+  // Match each piece of text to the same text on the other sheet, nearest first. Repeated labels (SC, 2, 58...) are
+  // therefore matched by position, not by count, so an existing label is never reported as the added one.
+  const group = (arr) => arr.reduce((m, l) => { (m.get(l.t) || m.set(l.t, []).get(l.t)).push(l); return m; }, new Map());
+  const go = group(O), gn = group(N), removed = [], added = [], moved = [];
+  for (const [t, olds] of go) {
+    const news = gn.get(t) || [];
+    const pairs = [];
+    olds.forEach((a, i) => news.forEach((b, j) => pairs.push([Math.hypot(a.x - b.x, a.y - b.y), i, j])));
+    pairs.sort((p, q) => p[0] - q[0]);
+    const uo = new Set(), un = new Set();
+    for (const [d, i, j] of pairs) {
+      if (uo.has(i) || un.has(j) || d >= 0.25) continue;
+      uo.add(i); un.add(j);
+      if (d > 0.004 && t.length > 1) moved.push([olds[i], news[j]]);
+    }
+    olds.forEach((a, i) => { if (!uo.has(i)) removed.push(a); });
+    news.forEach((b, j) => { if (!un.has(j)) added.push(b); });
+  }
+  for (const [t, news] of gn) if (!go.has(t)) added.push(...news);
   const sim = (a, b) => { // Dice similarity on bigrams
     if (a === b) return 1; const bg = (s) => { const m = new Map(); for (let i = 0; i < s.length - 1; i++) { const k = s.slice(i, i + 2); m.set(k, (m.get(k) || 0) + 1); } return m; };
     const A = bg(a), B = bg(b); let inter = 0; for (const [k, v] of A) inter += Math.min(v, B.get(k) || 0);
@@ -860,12 +874,18 @@ function textChanges(oldLines, newLines, oW, oH, nW, nH, limit = 400) {
     else out.push({ type: "removed", previous: r.t, revised: "", x: r.x, y: r.y, boxes: [r.b] });
   }
   added.forEach((a, j) => { if (!usedA.has(j)) out.push({ type: "added", previous: "", revised: a.t, x: a.x, y: a.y, boxes: [a.b] }); });
-  const byText = new Map(); for (const l of N) (byText.get(l.t) || byText.set(l.t, []).get(l.t)).push(l);
-  for (const l of O) {
-    const c = byText.get(l.t); if (!c?.length) continue;
-    let k = 0, bd = 9; c.forEach((p, i) => { const d = Math.hypot(p.x - l.x, p.y - l.y); if (d < bd) { bd = d; k = i; } });
-    const to = c.splice(k, 1)[0];
-    if (bd > 0.004 && bd < 0.25 && l.t.length > 1) out.push({ type: "relocated", previous: l.t, revised: l.t, x: l.x, y: l.y, to_x: to.x, to_y: to.y, from: l.b, to: to.b });
+  for (const [l, to] of moved) out.push({ type: "relocated", previous: l.t, revised: l.t, x: l.x, y: l.y, to_x: to.x, to_y: to.y, from: l.b, to: to.b });
+  // Words glued onto a changed line by the PDF's grouping, which still stand unchanged on the other sheet, are trimmed
+  // ("SC RL 11.130" to "RL 11.139" becomes "RL 11.130" to "RL 11.139").
+  const standsAlone = (word, lines, c) => lines.some((l) => l.t === word && Math.abs(l.x - c.x) < 0.04 && Math.abs(l.y - c.y) < 0.01);
+  for (const c of out) {
+    if (c.type !== "modified") continue;
+    let pw = c.previous.split(" "), rw = c.revised.split(" ");
+    while (pw.length > 1 && !rw.includes(pw[0]) && standsAlone(pw[0], N, c)) pw.shift();
+    while (pw.length > 1 && !rw.includes(pw[pw.length - 1]) && standsAlone(pw[pw.length - 1], N, c)) pw.pop();
+    while (rw.length > 1 && !pw.includes(rw[0]) && standsAlone(rw[0], O, c)) rw.shift();
+    while (rw.length > 1 && !pw.includes(rw[rw.length - 1]) && standsAlone(rw[rw.length - 1], O, c)) rw.pop();
+    c.previous = pw.join(" "); c.revised = rw.join(" ");
   }
   out.sort((a, b) => (Math.round(a.y * 100) - Math.round(b.y * 100)) || (a.x - b.x));
   return out.slice(0, limit);
@@ -958,7 +978,58 @@ function drawLegend(ctx, W) {
 // Close-up of one region: superseded (grey frame) beside revised (blue frame), rendered straight from the PDFs.
 // Close-up of one region rendered straight from the PDFs at high resolution: superseded (grey frame) and revised
 // (blue frame), side by side for tall areas or one above the other for wide areas, whichever fills an A4 landscape page best.
-async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2600) {
+// Colour what changed inside a pair of aligned images: removed ink green on the superseded image, added ink red on
+// the revised image, moved items pink on both. Title block, removed clouds (with their tags and notes) are left as drawn;
+// new clouds are pale. The rest of the drawing is unchanged.
+function highlightPanels(L, R, clip, clipN, sc, cmp, moves) {
+  const w = Math.min(L.width, R.width), h = Math.min(L.height, R.height);
+  if (w < 4 || h < 4) return;
+  const lc = L.getContext("2d", { willReadFrequently: true }), rc = R.getContext("2d", { willReadFrequently: true });
+  const ld = lc.getImageData(0, 0, w, h), rd = rc.getImageData(0, 0, w, h), lp = ld.data, rp = rd.data;
+  const lum = (d, j) => (d[j] * 299 + d[j + 1] * 587 + d[j + 2] * 114) / 1000;
+  const ia = new Uint8Array(w * h), ib = new Uint8Array(w * h);
+  for (let i = 0, j = 0; i < ia.length; i++, j += 4) { ia[i] = lum(lp, j) < 170 ? 1 : 0; ib[i] = lum(rp, j) < 170 ? 1 : 0; }
+  const tol = Math.max(2, Math.round(sc * 72 / 60));
+  const da = dilate(ia, w, h, tol), db = dilate(ib, w, h, tol);
+  const rem = new Uint8Array(w * h), add = new Uint8Array(w * h);
+  // Areas never highlighted: title block and removed-cloud notes (as sheet fractions), removed clouds (runs).
+  const skip = new Uint8Array(w * h), pale = new Uint8Array(w * h);
+  const toX = (fx) => (fx * cmp.oW - clip.x) * sc, toY = (fy) => (fy * cmp.oH - clip.y) * sc;
+  const fillRect = (mk, x0, y0, x1, y1) => { x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1)); for (let y = y0; y < y1; y++) if (x1 > x0) mk.fill(1, y * w + x0, y * w + x1); };
+  for (const t of cmp.titleBlock || []) fillRect(skip, toX(t.x0), toY(t.y0), toX(t.x1), toY(t.y1));
+  for (const t of cmp.ignoreRects || []) fillRect(skip, toX(t[0]) - tol, toY(t[1]) - tol, toX(t[2]) + tol, toY(t[3]) + tol);
+  const runs = (rr, mk) => { if (!rr || !cmp.dW) return; const k = cmp.oW / cmp.dW;
+    for (let i = 0; i < rr.length; i += 3) { const y = toY(rr[i] / cmp.dH); if (y < -tol || y > h + tol) continue; fillRect(mk, toX(rr[i + 1] / cmp.dW) - tol, y - tol, toX(rr[i + 2] / cmp.dW) + tol, y + tol + sc * k); } };
+  runs(cmp.cloudRem, skip); runs(cmp.cloudAdd, pale);
+  for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (ia[i] && !db[i]) rem[i] = 1; if (ib[i] && !da[i] && !pale[i]) add[i] = 1; }
+  // Pink only where a move was established (a change classed as moved, or a move found by the main comparison).
+  // Moves come from the main comparison of the whole sheet, so a moved item is pink even when only one end of the
+  // move is inside this image.
+  const mR = new Uint8Array(w * h), mA = new Uint8Array(w * h), movR = new Uint8Array(w * h), movA = new Uint8Array(w * h);
+  runs(cmp.moveRem, mR); runs(cmp.moveAdd, mA);
+  for (let i = 0; i < rem.length; i++) { if (rem[i] && mR[i]) movR[i] = 1; if (add[i] && mA[i]) movA[i] = 1; }
+  // Text that changed is coloured as a whole item, not glyph by glyph.
+  const nW = cmp.nW || cmp.oW, nH = cmp.nH || cmp.oH;
+  const forceIn = (b, ink, mk, frame) => { if (!b) return;
+    const x0 = frame === "new" ? (b[0] * nW - clipN.x) * sc : (b[0] * cmp.oW - clip.x) * sc, y0 = frame === "new" ? (b[1] * nH - clipN.y) * sc : (b[1] * cmp.oH - clip.y) * sc;
+    const x1 = frame === "new" ? (b[2] * nW - clipN.x) * sc : (b[2] * cmp.oW - clip.x) * sc, y1 = frame === "new" ? (b[3] * nH - clipN.y) * sc : (b[3] * cmp.oH - clip.y) * sc;
+    for (let y = Math.max(0, Math.floor(y0) - 2); y < Math.min(h, Math.ceil(y1) + 2); y++) for (let x = Math.max(0, Math.floor(x0) - 2); x < Math.min(w, Math.ceil(x1) + 2); x++) { const i = y * w + x; if (ink[i] && !skip[i]) mk[i] = 1; } };
+  for (const t of cmp.tc || []) {
+    if (t.type === "removed") forceIn(t.boxes[0], ia, rem, "old");
+    else if (t.type === "added") forceIn(t.boxes[0], ib, add, "new");
+    else if (t.type === "modified") { forceIn(t.boxes[0], ia, rem, "old"); forceIn(t.boxes[1], ib, add, "new"); }
+    else if (t.type === "relocated") { forceIn(t.from, ia, movR, "old"); forceIn(t.to, ib, movA, "new"); }
+  }
+  const tint = (d, j, c, t) => { t = Math.min(1, t * 1.6); d[j] = 255 - (255 - c[0]) * t; d[j + 1] = 255 - (255 - c[1]) * t; d[j + 2] = 255 - (255 - c[2]) * t; };
+  const remD = dilate(rem, w, h, 1), addD = dilate(add, w, h, 1);
+  for (let i = 0, j = 0; i < rem.length; i++, j += 4) {
+    if (remD[i]) { const l = lum(lp, j); if (l < 235) tint(lp, j, movR[i] ? COL.move : COL.rem, (255 - l) / 255); }
+    if (addD[i]) { const l = lum(rp, j); if (l < 235) tint(rp, j, movA[i] ? COL.move : COL.add, (255 - l) / 255); }
+    else if (pale[i] && ib[i]) tint(rp, j, [238, 160, 168], (255 - lum(rp, j)) / 255 * 0.6);
+  }
+  lc.putImageData(ld, 0, 0); rc.putImageData(rd, 0, 0);
+}
+async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2600, hl = null) {
   const o = pageSize(oPage), n = pageSize(nPage);
   let x0 = r.x0 * o.W, y0 = r.y0 * o.H, x1 = r.x1 * o.W, y1 = r.y1 * o.H;
   const minSide = Math.max(o.W, o.H) * 0.06;
@@ -973,6 +1044,7 @@ async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2
   const stacked = stackScale > sideScale;
   const scale = Math.min(600 / 72, edge / Math.max(clipO.w, clipO.h));
   const L = await renderPage(oPage, scale, clipO), R = await renderPage(nPage, scale, clipN);
+  if (hl) highlightPanels(L, R, clipO, clipN, scale, hl.cmp, hl.moves);
   const gap = 28, bw = 5, hd = labels ? Math.max(34, Math.round(Math.max(L.width, L.height) / 28)) : 0, out = document.createElement("canvas");
   out.width = stacked ? Math.max(L.width, R.width) + bw * 2 : L.width + R.width + gap + bw * 4;
   out.height = stacked ? L.height + R.height + gap + bw * 4 + hd * 2 : Math.max(L.height, R.height) + bw * 2 + hd;
@@ -1166,16 +1238,39 @@ async function comparePages(oPage, nPage, maxRegions) {
     .filter((c) => !(inRects(tb, c.x, c.y) || (c.type === "relocated" && inRects(tb, c.to_x, c.to_y) && inRects(tb, c.x, c.y))))
     .filter((c) => !(c.type === "removed" && nearCloud(c, remCloud.boxes, 0.045)))
     .filter((c) => !(c.type === "added" && /^([A-Z]?\d{1,2}|[A-Z])$/.test(c.revised.trim()) && nearCloud(c, addCloud.boxes, 0.04)));
+  const ignoreRects = [];
   if (remCloud.boxes.length) {
     log(`Ignored ${remCloud.boxes.length} revision cloud(s) removed since the superseded issue.`);
     for (const l of oLines) {
       const c = { x: (l.x0 + l.x1) / 2 / o.W, y: (l.y0 + l.y1) / 2 / o.H };
       if (!nearCloud(c, remCloud.boxes, 0.045) || tc.some((t) => t.type === "removed" && t.previous === l.str && Math.abs(t.x - c.x) < 0.002)) continue;
       if (nLines.some((m) => m.str === l.str && Math.abs((m.x0 + m.x1) / 2 / n.W - c.x) < 0.01 && Math.abs((m.y0 + m.y1) / 2 / n.H - c.y) < 0.01)) continue;
+      ignoreRects.push([l.x0 / o.W, l.y0 / o.H, l.x1 / o.W, l.y1 / o.H]);
       const x0 = Math.max(0, Math.floor(l.x0 / o.W * W) - 3), x1 = Math.min(W, Math.ceil(l.x1 / o.W * W) + 3), y0 = Math.max(0, Math.floor(l.y0 / o.H * H) - 3), y1 = Math.min(H, Math.ceil(l.y1 / o.H * H) + 3);
       for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (rem[y * W + x]) { rem[y * W + x] = 0; nRem--; }
     }
   }
+  // A text change only counts when the ink confirms it: the same text drawn in the same place on both sheets is not a
+  // change, however the PDF happens to group its text. Revised positions are moved into the superseded frame first.
+  const inkShare = (b, mask, ink, ox, oy) => {
+    if (!b) return 0;
+    const x0 = Math.max(0, Math.floor(b[0] * W + ox) - 1), y0 = Math.max(0, Math.floor(b[1] * H + oy) - 1), x1 = Math.min(W, Math.ceil(b[2] * W + ox) + 1), y1 = Math.min(H, Math.ceil(b[3] * H + oy) + 1);
+    let m = 0, k = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (ink[i]) { k++; if (mask[i]) m++; } }
+    return k ? m / k : 0;
+  };
+  const before = tc.length;
+  const confirmed = tc.filter((c) => {
+    if (c.type === "added") return inkShare(c.boxes[0], add, inkB, dx, dy) >= 0.2;
+    if (c.type === "removed") return inkShare(c.boxes[0], rem, inkA, 0, 0) >= 0.2;
+    // Text changed in place: the wording itself is the evidence (one digit can change with almost all ink overlapping).
+    // Words that were only regrouped have already been trimmed, so identical wording means no change.
+    if (c.type === "modified") return c.previous.replace(/\s+/g, " ").trim() !== c.revised.replace(/\s+/g, " ").trim();
+    if (c.type === "relocated") return inkShare(c.from, rem, inkA, 0, 0) >= 0.3 && inkShare(c.to, add, inkB, dx, dy) >= 0.3;
+    return true;
+  });
+  tc.length = 0; tc.push(...confirmed);
+  if (before > tc.length) log(`Set aside ${before - tc.length} text difference(s) that are not changes on the drawing (same text, same place, grouped differently in the PDF).`);
   const regions = findRegions(rem, add, W, H, 40);
   // Every text change on the drawing gets a region, even when it is too small to show up in the linework.
   for (const c of tc) {
@@ -1235,7 +1330,8 @@ async function comparePages(oPage, nPage, maxRegions) {
   // Grid of changed ink, used later to snap each change's box onto the actual changes.
   const cell = Math.max(6, Math.round(W / 450)), gw = Math.ceil(W / cell), gh = Math.ceil(H / cell), grid = new Uint16Array(gw * gh);
   for (let y = 0; y < H; y++) { const row = y * W, gy = Math.floor(y / cell) * gw; for (let x = 0; x < W; x++) if (rem[row + x] || add[row + x]) grid[gy + Math.floor(x / cell)]++; }
-  const out = { regions, tc, titleBlock: tb, scale, shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
+  const runsOf = (mk) => { const r = []; for (let y = 0; y < H; y++) { const row = y * W; let x = 0; while (x < W) { if (mk[row + x]) { const s0 = x; while (x < W && mk[row + x]) x++; r.push(y, s0, x); } else x++; } } return Int32Array.from(r); };
+  const out = { regions, tc, titleBlock: tb, scale, oW: o.W, oH: o.H, nW: n.W, nH: n.H, dW: W, dH: H, ignoreRects, cloudRem: runsOf(remCloud.mask), cloudAdd: runsOf(addCloud.mask), moveRem: runsOf(movR), moveAdd: runsOf(movA), shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
     grid: { a: grid, gw, gh, cw: cell / W, ch: cell / H }, overlayBase,
     oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
   cO = cN = null;
@@ -1356,9 +1452,14 @@ async function finaliseSheet(res) {
   res.overlay = await snap(c, 0.92);
   const oPage = await getPage(res.oKey), nPage = await getPage(res.nKey);
   const labels = [`SUPERSEDED  ${res.old_no && res.old_no !== res.drawing_no ? res.old_no + "  " : ""}REV ${res.old_rev || "?"}`, `REVISED  REV ${res.new_rev || "?"}`];
-  res.full = await snap(await regionComposite(oPage, nPage, { x0: 0, y0: 0, x1: 1, y1: 1 }, cmp.shiftPt, labels, 3200), 0.92);
+  res.full = await snap(await regionComposite(oPage, nPage, { x0: 0, y0: 0, x1: 1, y1: 1 }, cmp.shiftPt, labels, 3200,
+    { cmp, moves: null }), 0.92);
   res.crops = [];
-  for (const g of groups) { const comp = await regionComposite(oPage, nPage, g.box, cmp.shiftPt, labels); res.crops.push({ id: g.label, idx: g.idx, ...(await snap(comp, 0.95)) }); }
+  for (const g of groups) {
+    const moved = g.idx.some((i) => res.review.changes[i].change_type === "Moved");
+    const comp = await regionComposite(oPage, nPage, g.box, cmp.shiftPt, labels, 2600, { cmp, moves: moved ? { regions: [{ x0: 0, y0: 0, x1: 1, y1: 1 }] } : null });
+    res.crops.push({ id: g.label, idx: g.idx, ...(await snap(comp, 0.95)) });
+  }
 }
 // Repaint regions that only held cloud or tag changes in plain grey, so the overlay shows real changes only.
 async function repaintRegions(ctx, W, H, res, ids) {
@@ -1779,7 +1880,7 @@ async function buildPdf() {
 
   // 2. Detailed changes
   newPage(); heading("2. Detailed changes by drawing", 16, BLUE, 0);
-  paragraph("Each drawing has a change schedule, a change overlay, the superseded and revised sheets side by side, and a close-up of each change. On the overlay the revised sheet is shown in grey with red for added, green for removed and pink for moved items; each change has a dashed blue box numbered to match its line in the change schedule. Images are titled with their revision: superseded in a grey frame, revised in a blue frame. Zoom in to read the drawing text.", { color: CHAR, size: 8.5 });
+  paragraph("Each drawing has a change schedule, a change overlay, the superseded and revised sheets side by side, and a close-up of each change. On the overlay the revised sheet is shown in grey with red for added, green for removed and pink for moved items; each change has a dashed blue box numbered to match its line in the change schedule. Images are titled with their revision: superseded in a grey frame with removed items in green, revised in a blue frame with added items in red; moved items are pink on both. Zoom in to read the drawing text.", { color: CHAR, size: 8.5 });
   if (!m.groups.length) paragraph("No revised sheets contained changes.");
   let first = true;
   for (const [gi, g] of m.groups.entries()) {
