@@ -1523,15 +1523,54 @@ async function repaintRegions(ctx, W, H, res, ids) {
     ctx.drawImage(patch, px0, py0, px1 - px0, py1 - py0);
   }
 }
+// Sheets with many changes are reviewed a few regions at a time, so each answer stays short enough to be read in full.
+// If an answer is still cut off, that part is split in two and asked again.
 async function reviewWithClaude(meta, cmp, crops) {
-  const images = [cmp.oldFull, cmp.newFull, cmp.overlaySmall, ...crops.map((c) => c.blob)];
-  const regionTxt = cmp.regions.map((r) => `${r.id}: x ${r.x0.toFixed(2)}-${r.x1.toFixed(2)}, y ${r.y0.toFixed(2)}-${r.y1.toFixed(2)} of the sheet; removed ink ${r.removed_px} px, added ink ${r.added_px} px${r.moved ? "; contains moved items" : ""}`).join("\n") || "None detected.";
-  const tcTxt = cmp.tc.map(fmtTC).join("\n").slice(0, 60000) || "None (the sheet may be scanned, or no text changed).";
-  const prompt = `${REVIEW_RULES}
+  const regs = cmp.regions, size = 6, parts = [];
+  if (regs.length <= 8) parts.push(regs);
+  else for (let i = 0; i < regs.length; i += size) parts.push(regs.slice(i, i + size));
+  const all = { changes: [], clarifications: [] };
+  for (const [k, part] of parts.entries()) {
+    const r = await reviewPart(meta, cmp, crops, part, k === 0, parts.length > 1, 0);
+    all.changes.push(...(Array.isArray(r?.changes) ? r.changes : []));
+    all.clarifications.push(...(Array.isArray(r?.clarifications) ? r.clarifications : []));
+  }
+  // A change reported by more than one part is kept once.
+  const seen = new Set();
+  all.changes = all.changes.filter((c) => { const k = `${String(c?.region || "").toUpperCase()}|${String(c?.description || "").trim().toLowerCase()}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  all.clarifications = [...new Set(all.clarifications.map(String))];
+  return normaliseReview(all, meta.discipline);
+}
+async function reviewPart(meta, cmp, crops, regs, first, partial, depth) {
+  try { return await callClaude(reviewPrompt(meta, cmp, crops, regs, first, partial), reviewImages(cmp, crops, regs)); }
+  catch (e) {
+    if (e?.code === "invalid_json" && regs.length > 1 && depth < 3) {
+      log(`${meta.drawing_no}: Claude's answer was too long; reviewing that part in two halves.`);
+      const h = Math.ceil(regs.length / 2);
+      const x = await reviewPart(meta, cmp, crops, regs.slice(0, h), first, true, depth + 1);
+      const y = await reviewPart(meta, cmp, crops, regs.slice(h), false, true, depth + 1);
+      return { changes: [...(x.changes || []), ...(y.changes || [])], clarifications: [...(x.clarifications || []), ...(y.clarifications || [])] };
+    }
+    throw e;
+  }
+}
+function reviewImages(cmp, crops, regs) {
+  const ids = new Set(regs.map((r) => r.id));
+  return [cmp.oldFull, cmp.newFull, cmp.overlaySmall, ...crops.filter((c) => ids.has(c.id)).map((c) => c.blob)];
+}
+function reviewPrompt(meta, cmp, crops, regs, first, partial) {
+  const ids = new Set(regs.map((r) => r.id)), inRegs = (t) => regs.some((r) => t.x >= r.x0 && t.x <= r.x1 && t.y >= r.y0 && t.y <= r.y1);
+  const outside = (t) => !cmp.regions.some((r) => t.x >= r.x0 && t.x <= r.x1 && t.y >= r.y0 && t.y <= r.y1);
+  const myCrops = crops.filter((c) => ids.has(c.id));
+  const regionTxt = regs.map((r) => `${r.id}: x ${r.x0.toFixed(2)}-${r.x1.toFixed(2)}, y ${r.y0.toFixed(2)}-${r.y1.toFixed(2)} of the sheet; removed ink ${r.removed_px} px, added ink ${r.added_px} px${r.moved ? "; contains moved items" : ""}`).join("\n") || "None detected.";
+  const tcTxt = cmp.tc.filter((t) => inRegs(t) || (first && outside(t))).map(fmtTC).join("\n").slice(0, 60000) || "None (the sheet may be scanned, or no text changed).";
+  const scope = partial ? `\nThis request covers only change regions ${[...ids].join(", ")}. Report only the changes inside those regions; the rest of the sheet is reviewed separately.\n` : "";
+  return `${REVIEW_RULES}
+Keep each description under 35 words.
 
 Drawing ${meta.drawing_no || "(number not read)"} ${meta.title || ""}, ${meta.discipline || "discipline not stated"}${meta.consultant ? ", by " + meta.consultant : ""}. Superseded revision ${meta.old_rev || "unknown"}; revised ${meta.new_rev || "unknown"}. Project: ${S.project.project_name || "not stated"}.
-
-Images, in order: 1 = superseded sheet (full), 2 = revised sheet (full), 3 = change overlay, then one close-up per region in this order: ${crops.map((c) => c.id).join(", ") || "none"}.
+${scope}
+Images, in order: 1 = superseded sheet (full), 2 = revised sheet (full), 3 = change overlay, then one close-up per region in this order: ${myCrops.map((c) => c.id).join(", ") || "none"}.
 
 Change regions (fractions of the sheet, origin top-left):
 ${regionTxt}
@@ -1540,7 +1579,6 @@ Extracted text differences (exact, from the PDF text layer):
 ${tcTxt}
 
 ${REVIEW_SHAPE}`;
-  return normaliseReview(await callClaude(prompt, images), meta.discipline);
 }
 // Claude calls run one at a time. Once the viewer's usage limit is hit, no more calls are made this run.
 S.aiChain = Promise.resolve();
@@ -1554,7 +1592,7 @@ function callClaude(prompt, images, tier = "complex") {
         log("Claude is busy; waiting 60 seconds before one retry.");
         await sleep(60000);
         try { return await S.sample.json(prompt, { images, modelTier: tier }); }
-        catch (e2) { if (e2?.code === "rate_limited") { S.usageHit = true; throw { code: "usage_limit" }; } throw e2; }
+        catch (e2) { if (e2?.code === "rate_limited" && e2?.reason === "usage_limit") { S.usageHit = true; throw { code: "usage_limit" }; } throw e2; }
       }
       throw e;
     }
@@ -1641,7 +1679,7 @@ async function runComparison() {
         res.status = "New";
         const page = await getPage(n.key);
         res.image = await snap(await renderPage(page, scaleForEdge(page, 3500)), 0.9);
-        if (S.aiOn) pending.push(describeNewSheet(res, res.image.blob).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "new"; }).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
+        if (S.aiOn) pending.push(describeNewSheet(res, res.image.blob).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "new"; res.aiError = e?.code || "error"; }).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
         else { log(`${res.drawing_no}: new sheet.`); finish(); }
       } else {
         const oPage = await getPage(o.key), nPage = await getPage(n.key);
@@ -1657,7 +1695,7 @@ async function runComparison() {
           const done1 = () => { res.status = res.review.changes.length ? "Revised" : "Unchanged"; log(`${res.drawing_no}: ${res.status}${res.status === "Revised" ? `, ${res.review.changes.length} change(s)` : ""}.`); finish(); };
           if (S.aiOn) {
             log(`${res.drawing_no}: ${cmp.regions.length} change region(s) found; sent for Claude review.`);
-            pending.push(reviewWithClaude(res, cmp, res.aiCrops).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "revised"; fallback(); }).then(finalise).finally(done1));
+            pending.push(reviewWithClaude(res, cmp, res.aiCrops).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "revised"; res.aiError = e?.code || "error"; fallback(); }).then(finalise).finally(done1));
           } else { fallback(); await finalise(); done1(); }
         }
       }
@@ -1680,6 +1718,8 @@ function aiFailed(res, e) {
   }
   if (code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so the remaining sheets use text and linework only."); }
   else if (code === "refused") log(`${res.drawing_no}: Claude declined this sheet; using text and linework only.`);
+  else if (code === "invalid_json") log(`${res.drawing_no}: Claude's answer could not be read in full; using text and linework only for now.`);
+  else if (code === "rate_limited") log(`${res.drawing_no}: Claude was busy; using text and linework only for now.`);
   else log(`${res.drawing_no}: Claude review failed (${code}); using text and linework only.`);
   res.aiNote = `Claude review unavailable (${code})`;
 }
@@ -1748,7 +1788,13 @@ function renderResults() {
   const R = S.results, count = (s) => R.filter((r) => r.status === s).length;
   const waiting = R.filter((r) => r.pendingAI);
   $("#ai-pending").hidden = !waiting.length;
-  if (waiting.length) $("#ai-pending-msg").textContent = `${waiting.length} sheet(s) have not had a Claude review because your Claude usage limit was reached. Their results below come from text and linework only. When your usage resets, finish the review here; the comparison itself does not need to run again.`;
+  if (waiting.length) {
+    const WHY = { usage_limit: "your Claude usage limit was reached (try again when it resets)", rate_limited: "Claude was busy", invalid_json: "Claude's answer could not be read in full",
+      refused: "Claude declined to review it", not_granted: "Claude review was not allowed", session_expired: "your claude.ai session expired (sign in again)", image_rejected: "an image was rejected" };
+    const by = {}; for (const r of waiting) { const k = r.aiError || "error"; (by[k] ||= []).push(r.drawing_no || "?"); }
+    const parts = Object.entries(by).map(([k, l]) => `${l.join(", ")}: ${WHY[k] || `an error occurred (${k})`}`);
+    $("#ai-pending-msg").textContent = `${waiting.length} sheet(s) have not had a Claude review. ${parts.join(". ")}. Their results below come from the drawing comparison only. Finish Claude review tries these sheets again; the comparison itself does not need to run again.`;
+  }
   const changes = R.flatMap((r) => r.review?.changes || []), high = changes.filter((c) => c.significance === "High").length;
   const bca = changes.filter((c) => c.bca_check === "Yes").length, dda = changes.filter((c) => c.dda_check === "Yes").length;
   $("#stats").innerHTML = [[R.length, "Sheets compared"], [count("Revised"), "Sheets revised"], [changes.length, "Changes identified"], [high, "High significance", "hi"],
@@ -1819,7 +1865,7 @@ $("#b-finish").addEventListener("click", async (ev) => {
       if (r.pendingAI === "new") r.review = await describeNewSheet(r, r.image.blob);
       else { r.review = await reviewWithClaude(r, r.cmp, r.aiCrops); await finaliseSheet(r); r.status = r.review.changes.length ? "Revised" : "Unchanged"; }
       r.pendingAI = null; r.aiNote = null; S.aiUsed = true; done++;
-    } catch (e) { aiFailed(r, e); if (e?.code === "usage_limit") break; }
+    } catch (e) { aiFailed(r, e); r.aiError = e?.code || "error"; if (e?.code === "usage_limit") break; }
   }
   S.pdf = S.word = null;
   btn.disabled = false; btn.textContent = "Finish Claude review";
