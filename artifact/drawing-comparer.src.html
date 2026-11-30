@@ -1020,7 +1020,7 @@ function highlightPanels(L, R, clip, clipN, sc, cmp, moves) {
     else if (t.type === "modified") { forceIn(t.boxes[0], ia, rem, "old"); forceIn(t.boxes[1], ib, add, "new"); }
     else if (t.type === "relocated") { forceIn(t.from, ia, movR, "old"); forceIn(t.to, ib, movA, "new"); }
   }
-  const tint = (d, j, c, t) => { t = Math.min(1, t * 1.6); d[j] = 255 - (255 - c[0]) * t; d[j + 1] = 255 - (255 - c[1]) * t; d[j + 2] = 255 - (255 - c[2]) * t; };
+  const tint = (d, j, c, t) => { t = Math.min(1, t * 4); d[j] = 255 - (255 - c[0]) * t; d[j + 1] = 255 - (255 - c[1]) * t; d[j + 2] = 255 - (255 - c[2]) * t; };
   const remD = dilate(rem, w, h, 1), addD = dilate(add, w, h, 1);
   for (let i = 0, j = 0; i < rem.length; i++, j += 4) {
     if (remD[i]) { const l = lum(lp, j); if (l < 235) tint(lp, j, movR[i] ? COL.move : COL.rem, (255 - l) / 255); }
@@ -1114,15 +1114,23 @@ const inRects = (rects, x, y) => rects.some((r) => x >= r.x0 && x <= r.x1 && y >
 
 // Revision clouds: closed, thin, scalloped outlines (rows near the top and bottom cross several arcs). A cloud must have
 // a revision tag (a short number or letter) next to it, or be large, so that scalloped symbols such as trees are kept.
-function cloudParts(mask, W, H, hasTag, textRects = []) {
+function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
   const f = 2, w = Math.ceil(W / f), h = Math.ceil(H / f), m = new Uint8Array(w * h);
-  for (let y = 0; y < H; y++) { const row = y * W, ry = Math.floor(y / f) * w; for (let x = 0; x < W; x++) if (mask[row + x]) m[ry + (x >> 1)] = 1; }
+  // Revision clouds are made of arcs only. Straight runs (walls, steps, setout lines) longer than about 5 mm on the sheet
+  // are taken out first, at full resolution, so linework touching a cloud can never be mistaken for part of it. Arc tops
+  // stay well under that length.
+  const Ls = Math.round(Math.max(W, H) / 170), st = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) { const row = y * W; let run = 0; for (let x = 0; x <= W; x++) { if (x < W && mask[row + x]) run++; else { if (run >= Ls) st.fill(1, row + x - run, row + x); run = 0; } } }
+  for (let x = 0; x < W; x++) { let run = 0; for (let y = 0; y <= H; y++) { if (y < H && mask[y * W + x]) run++; else { if (run >= Ls) for (let k = y - run; k < y; k++) st[k * W + x] = 1; run = 0; } } }
+  for (let y = 0; y < H; y++) { const row = y * W, ry = Math.floor(y / f) * w; for (let x = 0; x < W; x++) if (mask[row + x] && !st[row + x]) m[ry + (x >> 1)] = 1; }
   // Text (tags and notes written against the cloud) is taken out first so it does not distort the outline's shape.
   for (const t of textRects) {
     const x0 = Math.max(0, Math.floor(t[0] * w) - 2), y0 = Math.max(0, Math.floor(t[1] * h) - 2), x1 = Math.min(w, Math.ceil(t[2] * w) + 2), y1 = Math.min(h, Math.ceil(t[3] * h) + 2);
     for (let y = y0; y < y1; y++) m.fill(0, y * w + x0, y * w + x1);
   }
-  const md = dilate(m, w, h, 2), lab = new Int32Array(w * h), stack = new Int32Array(w * h), out = new Uint8Array(W * H), boxes = [];
+
+  // Pieces are joined across small gaps: where a cloud crosses existing linework its ink is not new, leaving gaps.
+  const md = dilate(m, w, h, 5), lab = new Int32Array(w * h), stack = new Int32Array(w * h), out = new Uint8Array(W * H), boxes = [];
   const minSize = Math.max(w, h) * 0.012, comps = [];
   let next = 0;
   for (let s0 = 0; s0 < md.length; s0++) {
@@ -1175,16 +1183,19 @@ function cloudParts(mask, W, H, hasTag, textRects = []) {
     for (const k of comps) {
       if (!k.cloud) continue;
       const kw = k.x1 - k.x0, kh = k.y1 - k.y0, px = kw * 0.3 + 6, py = kh * 0.5 + 6;
-      const inside = c.x0 >= k.x0 - px && c.x1 <= k.x1 + px && c.y0 >= k.y0 - py && c.y1 <= k.y1 + py;
-      const arc = c.straight <= 0.35 && (c.x1 - c.x0) <= kw * 1.1;
-      const tag = Math.max(c.x1 - c.x0, c.y1 - c.y0) <= Math.max(kw, kh) * 0.35;
-      if (inside && (arc || tag)) { c.cloud = true; break; }
+      const near = c.x0 >= k.x0 - px && c.x1 <= k.x1 + px && c.y0 >= k.y0 - py && c.y1 <= k.y1 + py;
+      // Not in the cloud's interior: its middle (inset by a quarter each side) holds the changes, never cloud pieces.
+      const interior = c.x0 > k.x0 + kw * 0.25 && c.x1 < k.x1 - kw * 0.25 && c.y0 > k.y0 + kh * 0.25 && c.y1 < k.y1 - kh * 0.25;
+      const arc = c.cnt >= 6 && (c.x1 - c.x0) <= kw * 1.1 && !interior;
+      const fx0 = c.x0 * f / W, fy0 = c.y0 * f / H, fx1 = (c.x1 + 1) * f / W, fy1 = (c.y1 + 1) * f / H;
+      const tag = Math.max(c.x1 - c.x0, c.y1 - c.y0) <= Math.max(kw, kh) * 0.2 && tagTexts.some((t) => t.x >= fx0 && t.x <= fx1 && t.y >= fy0 && t.y <= fy1);
+      if (near && (arc || tag)) { c.cloud = true; break; }
     }
   }
   const isCloud = new Uint8Array(next + 1); for (const c of comps) if (c.cloud) isCloud[c.id] = 1;
   for (const c of comps) if (c.cloud) {
     for (let y = c.y0 * f; y <= Math.min(H - 1, (c.y1 + 1) * f - 1); y++) for (let x = c.x0 * f; x <= Math.min(W - 1, (c.x1 + 1) * f - 1); x++)
-      if (mask[y * W + x] && isCloud[lab[Math.floor(y / f) * w + (x >> 1)]]) out[y * W + x] = 1;
+      if (mask[y * W + x] && !st[y * W + x] && isCloud[lab[Math.floor(y / f) * w + (x >> 1)]]) out[y * W + x] = 1;
   }
   return { mask: out, boxes };
 }
@@ -1231,7 +1242,9 @@ async function comparePages(oPage, nPage, maxRegions) {
   // Revision clouds: removed ones (and their tags and notes) are ignored; new ones are markers, drawn pale, never changes.
   const tagNear = (lines, LW, LH) => (bx) => lines.some((l) => /^([A-Z]?\d{1,2}|[A-Z])$/.test(l.str.trim()) && within({ x: (l.x0 + l.x1) / 2 / LW, y: (l.y0 + l.y1) / 2 / LH }, bx, 0.04));
   const rects = (lines, LW, LH) => lines.map((l) => [l.x0 / LW, l.y0 / LH, l.x1 / LW, l.y1 / LH]);
-  const remCloud = cloudParts(rem, W, H, tagNear(oLines, o.W, o.H), rects(oLines, o.W, o.H)), addCloud = cloudParts(add, W, H, tagNear(nLines, n.W, n.H), rects(nLines, n.W, n.H));
+  const tagTexts = (lines, LW, LH) => lines.filter((l) => /^([A-Z]?\d{1,2}|[A-Z])$/.test(l.str.trim())).map((l) => ({ x: (l.x0 + l.x1) / 2 / LW, y: (l.y0 + l.y1) / 2 / LH }));
+  const remCloud = cloudParts(rem, W, H, tagNear(oLines, o.W, o.H), rects(oLines, o.W, o.H), tagTexts(oLines, o.W, o.H)),
+    addCloud = cloudParts(add, W, H, tagNear(nLines, n.W, n.H), rects(nLines, n.W, n.H), tagTexts(nLines, n.W, n.H));
   for (let i = 0; i < rem.length; i++) { if (remCloud.mask[i] && rem[i]) { rem[i] = 0; nRem--; } if (addCloud.mask[i] && add[i]) { add[i] = 0; nAdd--; } }
   const nearCloud = (c, boxes, m) => boxes.some((b) => within(c, b, m));
   const tc = textChanges(oLines, nLines, o.W, o.H, n.W, n.H)
@@ -1291,26 +1304,35 @@ async function comparePages(oPage, nPage, maxRegions) {
   const ov = document.createElement("canvas"); ov.width = OW; ov.height = OH;
   const octx = ov.getContext("2d");
   const addD = dilate(add, W, H, 1), remD = dilate(rem, W, H, 1), movD = dilate(movR, W, H, 1), movAD = dilate(movA, W, H, 1), cloudD = dilate(addCloud.mask, W, H, 1);
-  const tint = (c, t, px, j) => { t = Math.min(1, t * 1.5); px[j] = 255 - (255 - c[0]) * t; px[j + 1] = 255 - (255 - c[1]) * t; px[j + 2] = 255 - (255 - c[2]) * t; };
+  // Changed ink is painted in solid colour (anti-aliased edges kept), so thin lines read as strongly as thick ones.
+  const tint = (c, t, px, j) => { t = Math.min(1, t * 4); px[j] = 255 - (255 - c[0]) * t; px[j + 1] = 255 - (255 - c[1]) * t; px[j + 2] = 255 - (255 - c[2]) * t; };
   const BH = Math.ceil(OH / 3);
   for (let y0 = 0; y0 < OH; y0 += BH) {
     const bh = Math.min(BH, OH - y0);
     const A = await renderPage(oPage, hs, { x: 0, y: y0 / hs, w: OW / hs, h: bh / hs });
     const B = await renderPage(nPage, hs, { x: -dx * k / hs, y: (y0 - dy * k) / hs, w: OW / hs, h: bh / hs });
     const da = A.getContext("2d").getImageData(0, 0, OW, bh).data, db = B.getContext("2d").getImageData(0, 0, OW, bh).data;
-    const img = octx.createImageData(OW, bh), px = img.data;
+    const img = octx.createImageData(OW, bh), px = img.data, ci = new Uint8Array(OW * bh);
     for (let yy = 0; yy < bh; yy++) {
       const my = Math.min(H - 1, Math.floor((y0 + yy) / k)) * W;
       for (let x = 0; x < OW; x++) {
         const j = (yy * OW + x) * 4, mi = my + Math.min(W - 1, Math.floor(x / k));
         const lo = (da[j] * 299 + da[j + 1] * 587 + da[j + 2] * 114) / 1000, ln = (db[j] * 299 + db[j + 1] * 587 + db[j + 2] * 114) / 1000;
-        if ((movD[mi] || movAD[mi]) && Math.min(lo, ln) < 235) tint(COL.move, (255 - Math.min(lo, ln)) / 255, px, j);
-        else if (addD[mi] && ln < 235) tint(COL.add, (255 - ln) / 255, px, j);
-        else if (remD[mi] && lo < 235) tint(COL.rem, (255 - lo) / 255, px, j);
+        const q = j >> 2;
+        if ((movD[mi] || movAD[mi]) && Math.min(lo, ln) < 235) { tint(COL.move, (255 - Math.min(lo, ln)) / 255, px, j); if (Math.min(lo, ln) < 170) ci[q] = 3; }
+        else if (addD[mi] && ln < 235) { tint(COL.add, (255 - ln) / 255, px, j); if (ln < 170) ci[q] = 1; }
+        else if (remD[mi] && lo < 235) { tint(COL.rem, (255 - lo) / 255, px, j); if (lo < 170) ci[q] = 2; }
         else if (cloudD[mi] && ln < 235) tint([238, 160, 168], (255 - ln) / 255 * 0.6, px, j);
-        else { const v = 255 - (255 - ln) * 0.62; px[j] = px[j + 1] = px[j + 2] = v; }
+        else { const v = 255 - (255 - ln) * 0.5; px[j] = px[j + 1] = px[j + 2] = v; }
         px[j + 3] = 255;
       }
+    }
+    // Embolden changed linework by one pixel so it stands out at any zoom.
+    const PAL = [null, COL.add, COL.rem, COL.move];
+    for (let yy = 0; yy < bh; yy++) for (let x = 0; x < OW; x++) {
+      const q = yy * OW + x; if (ci[q]) continue;
+      const nb = (x > 0 && ci[q - 1]) || (x < OW - 1 && ci[q + 1]) || (yy > 0 && ci[q - OW]) || (yy < bh - 1 && ci[q + OW]);
+      if (nb) { const c = PAL[nb], j = q * 4; px[j] = c[0]; px[j + 1] = c[1]; px[j + 2] = c[2]; }
     }
     octx.putImageData(img, 0, y0);
     await tick();
