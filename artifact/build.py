@@ -17,6 +17,8 @@ def b64(name):
 src = open(os.path.join(HERE, "drawing-comparer.src.html"), encoding="utf-8").read()
 out = (src.replace("__LOGO_WHITE__", "data:image/png;base64," + b64("adco-logo-white.png"))
           .replace("__LOGO_BLUE_B64__", b64("adco-logo.png")))
-with open(os.path.join(HERE, "drawing-comparer.html"), "w", encoding="utf-8") as f:
+# adco-drawing-comparer.html is the current published page. drawing-comparer.html is the earlier link, kept
+# unchanged so that a page someone still has open there is not reloaded under them.
+with open(os.path.join(HERE, "adco-drawing-comparer.html"), "w", encoding="utf-8") as f:
     f.write(out)
-print(f"Wrote artifact/drawing-comparer.html ({len(out) // 1024} KB)")
+print(f"Wrote artifact/adco-drawing-comparer.html ({len(out) // 1024} KB)")
