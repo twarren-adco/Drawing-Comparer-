@@ -202,6 +202,12 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
       </div>
     </details>
     <div class="actions" style="justify-content:flex-start;margin-top:10px"><button type="button" id="b-swap" class="btn ghost" disabled>Swap packs ⇄</button></div>
+    <label for="opt-depth" style="margin-top:14px;max-width:520px">Claude review
+      <select id="opt-depth">
+        <option value="standard">Standard: uses much less of your Claude usage (recommended)</option>
+        <option value="thorough">Thorough: most capable model and more images; uses far more usage</option>
+      </select>
+    </label>
     <label class="check" for="opt-review"><input type="checkbox" id="opt-review"> Let me check the sheet matching before comparing</label>
     <p class="hint">The drawings are processed in your browser; only the images and text sent for Claude review leave it.
       Confidential information is not permitted in this tool under the ADCO AI Acceptable Use Policy. Check the Approved AI Tools Register if you are unsure how the drawings are classified.</p>
@@ -516,7 +522,9 @@ const cosine = (a, b) => { if (!a || !b) return 0; let s = 0; for (let i = 0; i 
 const mode = (arr) => { const m = new Map(); for (const v of arr) if (v) m.set(v, (m.get(v) || 0) + 1); let best = "", n = 0; for (const [k, c] of m) if (c > n) { best = k; n = c; } return best; };
 function remember(k, v) { try { localStorage.setItem(`adco-dc-${k}`, v); } catch (e) { /* storage unavailable */ } }
 function recall(k) { try { return localStorage.getItem(`adco-dc-${k}`) || ""; } catch (e) { return ""; } }
-(() => { const v = recall("prepared_by"); if (v) $("#f-prepared_by").value = v; })();
+(() => { const v = recall("prepared_by"); if (v) $("#f-prepared_by").value = v; const d = recall("depth"); if (d) $("#opt-depth").value = d; })();
+$("#opt-depth").addEventListener("change", (e) => remember("depth", e.target.value));
+const thorough = () => $("#opt-depth").value === "thorough";
 
 async function readPacks() {
   remember("prepared_by", $("#f-prepared_by").value.trim());
@@ -894,7 +902,13 @@ function textChanges(oldLines, newLines, oW, oH, nW, nH, limit = 400) {
 // Overlay colours: red = added, green = removed, pink = moved, grey = unchanged.
 const COL = { add: [220, 30, 45], rem: [0, 150, 70], move: [230, 70, 180], box: [0, 71, 187], cloud: [244, 140, 120] };
 const css = (c) => `rgb(${c.join(",")})`;
-async function snap(canvas, q = 0.92) { return { blob: await toBlob(canvas, "image/jpeg", q), w: canvas.width, h: canvas.height }; }
+async function snap(canvas, q = 0.92) {
+  const blob = await toBlob(canvas, "image/jpeg", q);
+  if (blob && blob.size) return { blob, w: canvas.width, h: canvas.height };
+  // Some browsers cannot encode very large canvases: make a smaller image instead of an empty one.
+  const c = await shrink(canvas, 4000);
+  return { blob: await toBlob(c, "image/jpeg", q), w: c.width, h: c.height };
+}
 
 // Find linework or text that has moved inside a region: the removed ink, shifted, lands on the added ink.
 function detectMoves(rem, add, W, H, regions, tc) {
@@ -1542,8 +1556,15 @@ async function reviewWithClaude(meta, cmp, crops) {
   return normaliseReview(all, meta.discipline);
 }
 async function reviewPart(meta, cmp, crops, regs, first, partial, depth) {
-  try { return await callClaude(reviewPrompt(meta, cmp, crops, regs, first, partial), reviewImages(cmp, crops, regs)); }
+  try { return await callClaude(reviewPrompt(meta, cmp, crops, regs, first, partial), reviewImages(cmp, crops, regs), thorough() ? "complex" : "default"); }
   catch (e) {
+    // An image was refused: try once more with just the revised sheet and the change overlay.
+    if (e?.code === "image_rejected" && !regs.noImages) {
+      log(`${meta.drawing_no}: an image was rejected (${e?.message || "no detail"}); trying again with the revised sheet and overlay only.`);
+      const plain = regs.slice(); plain.noImages = true;
+      return await callClaude(reviewPrompt(meta, cmp, [], plain, first, partial).replace("Images, in order: 1 = superseded sheet (full), 2 = revised sheet (full), 3 = change overlay", "Images, in order: 1 = revised sheet (full), 2 = change overlay"),
+        [cmp.newFull, cmp.overlaySmall], thorough() ? "complex" : "default");
+    }
     if (e?.code === "invalid_json" && regs.length > 1 && depth < 3) {
       log(`${meta.drawing_no}: Claude's answer was too long; reviewing that part in two halves.`);
       const h = Math.ceil(regs.length / 2);
@@ -1557,6 +1578,17 @@ async function reviewPart(meta, cmp, crops, regs, first, partial, depth) {
 function reviewImages(cmp, crops, regs) {
   const ids = new Set(regs.map((r) => r.id));
   return [cmp.oldFull, cmp.newFull, cmp.overlaySmall, ...crops.filter((c) => ids.has(c.id)).map((c) => c.blob)];
+}
+// Every image must be a real, non-empty JPEG or PNG within the limits this view reports, and no more than allowed.
+async function cleanImages(images) {
+  const lim = (await S.sample.limits().catch(() => null))?.images;
+  const max = lim?.maxCount || S.imgLimit || images.length, bytes = lim?.maxInputBytes || 20e6, types = lim?.mediaTypes || ["image/jpeg", "image/png"];
+  const ok = [];
+  for (const b of images) {
+    if (!b || !b.size || b.size > bytes || !types.includes(b.type)) continue;
+    try { const bmp = await createImageBitmap(b); const fine = bmp.width > 0 && bmp.height > 0 && bmp.width <= 8000 && bmp.height <= 8000; bmp.close?.(); if (fine) ok.push(b); } catch (e) { /* not decodable: leave it out */ }
+  }
+  return ok.slice(0, max);
 }
 function reviewPrompt(meta, cmp, crops, regs, first, partial) {
   const ids = new Set(regs.map((r) => r.id)), inRegs = (t) => regs.some((r) => t.x >= r.x0 && t.x <= r.x1 && t.y >= r.y0 && t.y <= r.y1);
@@ -1585,6 +1617,7 @@ S.aiChain = Promise.resolve();
 function callClaude(prompt, images, tier = "complex") {
   const run = async () => {
     if (S.usageHit) throw { code: "usage_limit" };
+    if (images && images.length) images = await cleanImages(images);
     try { return await S.sample.json(prompt, { images, modelTier: tier }); }
     catch (e) {
       if (e?.code === "rate_limited" && e?.reason === "usage_limit") { S.usageHit = true; throw { code: "usage_limit" }; }
@@ -1662,7 +1695,7 @@ async function runComparison() {
   $("#p-title").textContent = "Comparing drawings";
   log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? " with Claude review" : " (text and linework only)"}.`);
   S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiChain = Promise.resolve();
-  const maxRegions = 40, closeups = S.aiOn ? Math.max(2, Math.min(10, S.imgLimit - 3)) : 10;
+  const maxRegions = 40, closeups = S.aiOn ? Math.max(2, Math.min(thorough() ? 10 : 4, S.imgLimit - 3)) : 10;
   const pending = [];
   let done = 0;
   const finish = () => { done++; progress(done / S.pairs.length, `${done} of ${S.pairs.length} sheets done`); };
@@ -1720,7 +1753,7 @@ function aiFailed(res, e) {
   else if (code === "refused") log(`${res.drawing_no}: Claude declined this sheet; using text and linework only.`);
   else if (code === "invalid_json") log(`${res.drawing_no}: Claude's answer could not be read in full; using text and linework only for now.`);
   else if (code === "rate_limited") log(`${res.drawing_no}: Claude was busy; using text and linework only for now.`);
-  else log(`${res.drawing_no}: Claude review failed (${code}); using text and linework only.`);
+  else log(`${res.drawing_no}: Claude review failed (${code}${e?.message ? ": " + e.message : ""}); using text and linework only.`);
   res.aiNote = `Claude review unavailable (${code})`;
 }
 
