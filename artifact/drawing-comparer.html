@@ -230,6 +230,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
         </div>
       </div>
       <p id="dl-note" class="hint" hidden></p>
+      <div id="ai-pending" class="note warn" hidden><p id="ai-pending-msg" style="margin:0 0 10px"></p><button id="b-finish" class="btn">Finish Claude review</button></div>
       <div id="stats" class="stats"></div>
       <details class="proj" id="match-sum"><summary>Sheet matching <span class="hint" id="match-hint"></span></summary>
         <div class="scroll" style="margin-top:10px"><table><thead><tr><th>Discipline</th><th>Superseded</th><th>Revised</th><th>Matched by</th></tr></thead><tbody id="match-body"></tbody></table></div>
@@ -430,8 +431,10 @@ function identify(lines, W, H) {
   const inZone = (l) => l.x0 > W * 0.70 || (l.y0 > H * 0.78 && l.x0 > W * 0.35);
   let zone = lines.filter(inZone); if (!zone.length) zone = lines;
   const maxDist = Math.max(W, H) * 0.08;
+  // Title blocks often space out separators ("BLA - ARC - DWG - 00_201"); close them up before reading numbers.
+  const tight = (str) => str.replace(/\s*([-_.])\s*/g, "$1");
   const tokens = [];
-  for (const l of zone) for (const t of l.str.split(/\s+/)) tokens.push({ str: t.replace(/^[:,;]+|[:,;]+$/g, ""), size: l.size, x0: l.x0, y0: l.y0, y1: l.y1, w: l.x1 - l.x0, h: l.y1 - l.y0 });
+  for (const l of zone) for (const t of tight(l.str).split(/\s+/)) tokens.push({ str: t.replace(/^[:,;]+|[:,;]+$/g, ""), size: l.size, x0: l.x0, y0: l.y0, y1: l.y1, w: l.x1 - l.x0, h: l.y1 - l.y0 });
   const near = (label, cands, md) => {
     let best = null, bd = md;
     for (const c of cands) {
@@ -445,14 +448,16 @@ function identify(lines, W, H) {
   const dwgC = tokens.filter((t) => DWG_NO_RE.test(t.str.toUpperCase()));
   let dn = "";
   for (const l of zone) {
-    const words = l.str.toUpperCase().split(/\s+/);
-    if (words.some((w) => DWG_LABEL_RE.test(w)) && (words.some((w) => NO_LABEL_RE.test(w)) || l.str.toUpperCase().includes("NUMBER"))) {
+    const words = tight(l.str).toUpperCase().split(/\s+/);
+    if (l.str.toUpperCase().split(/\s+/).some((w) => DWG_LABEL_RE.test(w)) && (words.some((w) => NO_LABEL_RE.test(w)) || l.str.toUpperCase().includes("NUMBER"))) {
       const inline = words.map((w) => w.replace(/:$/, "")).filter((w) => DWG_NO_RE.test(w));
       if (inline.length) { dn = inline[0]; break; }
       const hit = near(l, dwgC, maxDist); if (hit) { dn = hit.str.toUpperCase(); break; }
     }
   }
-  if (!dn && dwgC.length) dn = dwgC.reduce((a, b) => (b.size > a.size || (b.size === a.size && b.y1 > a.y1) ? b : a)).str.toUpperCase();
+  // Otherwise the most number-like token: has letters and digits, more segments, larger text.
+  const score = (t) => t.size * (/[A-Z]/i.test(t.str) ? 1.6 : 1) * (1 + 0.15 * (t.str.split(/[-_.]/).length - 1));
+  if (!dn && dwgC.length) dn = dwgC.reduce((a, b) => (score(b) > score(a) || (score(b) === score(a) && b.y1 > a.y1) ? b : a)).str.toUpperCase();
   let rev = "";
   const revVals = tokens.filter((t) => REV_VALUE_RE.test(t.str.toUpperCase()));
   const revLabels = tokens.filter((t) => REV_LABEL_RE.test(t.str)).sort((a, b) => b.y1 - a.y1);
@@ -460,8 +465,9 @@ function identify(lines, W, H) {
   const titleLike = zone.filter((l) => l.str.length > 6 && !DWG_NO_RE.test(l.str.toUpperCase()) && !REV_LABEL_RE.test(l.str) && !TITLE_LABEL_RE.test(l.str) && !LABEL_WORDS_RE.test(l.str) && (l.str.match(/[A-Za-z]/g) || []).length > 4);
   let title = "";
   for (const l of zone) if (TITLE_LABEL_RE.test(l.str)) { const hit = near(l, titleLike, maxDist); if (hit) { title = hit.str; break; } }
-  if (!title && titleLike.length) title = titleLike.reduce((a, b) => (b.size > a.size ? b : a)).str;
-  return { drawing_no: dn, revision: rev, title: title.slice(0, 120), hasText: true };
+  const titleCands = [...new Set([...titleLike].sort((a, b) => b.size - a.size).map((l) => l.str.slice(0, 120)))].slice(0, 8);
+  if (!title && titleCands.length) title = titleCands[0];
+  return { drawing_no: dn, revision: rev, title: title.slice(0, 120), titleCands, hasText: true };
 }
 
 // ------------------------------------------------------------------ step 2: read, identify and match
@@ -517,7 +523,7 @@ async function readPacks() {
           const tc = await renderPage(page, scaleForEdge(page, 520));
           const idx = S.sheets[pack].length;
           S.sheets[pack].push({ pack, index: idx, key: `${pack}:${idx}`, docId, pageNo: p, file: f.name, W, H,
-            drawing_no: id.drawing_no, revision: id.revision, title: id.title, hasText: id.hasText, discipline: guessDiscipline(id.drawing_no),
+            drawing_no: id.drawing_no, revision: id.revision, title: id.title, titleCands: id.titleCands || [], titleFromAI: false, hasText: id.hasText, discipline: guessDiscipline(id.drawing_no),
             consultant: "", project_name: "", project_number: "", sig: layoutSig(tc), thumb: URL.createObjectURL(await toBlob(tc, "image/jpeg", 0.8)) });
           progress(0.3 * (done + (p + 1) / doc.numPages) / total, `Reading ${f.name}, sheet ${p + 1} of ${doc.numPages}`);
         }
@@ -527,6 +533,7 @@ async function readPacks() {
     }
     const all = [...S.sheets.old, ...S.sheets.new];
     if (S.aiOn) { log(`Reading ${all.length} title block(s) with Claude.`); await readTitleBlocksAI(all); }
+    fixRepeatedTitles(all);
     for (const s of all) if (!DISCIPLINES.includes(s.discipline)) s.discipline = guessDiscipline(s.drawing_no) || "Other";
     autofillProject(all);
     S.pairs = matchSheets(S.sheets.old, S.sheets.new);
@@ -575,13 +582,24 @@ Reply with only a JSON array of ${batch.length} objects: [{"image": 1, "drawing_
       const arr = await S.sample.json(prompt, { images: imgs, modelTier: "default" });
       for (const r of Array.isArray(arr) ? arr : []) {
         const s = batch[(+r?.image || 0) - 1]; if (!s) continue;
-        for (const k of ["drawing_no", "revision", "title", "consultant", "project_name", "project_number"]) if (typeof r[k] === "string" && r[k].trim()) s[k] = r[k].trim().slice(0, 120);
+        for (const k of ["drawing_no", "revision", "title", "consultant", "project_name", "project_number"]) if (typeof r[k] === "string" && r[k].trim()) { s[k] = r[k].trim().slice(0, 120); if (k === "title") s.titleFromAI = true; }
         if (DISCIPLINES.includes(r.discipline)) s.discipline = r.discipline;
       }
     } catch (e) {
       if (e?.code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so it is off for this comparison."); return; }
+      if (e?.code === "rate_limited" && e?.reason === "usage_limit") { log("Your Claude usage limit has been reached, so title blocks are read from the PDF text instead."); return; }
       log(`Title block reading with Claude failed for one batch (${e?.code || "error"}); using the text layer.`);
     }
+  }
+}
+// A "title" repeated on most sheets is the project name, not the drawing title: use it as the project name and pick each sheet's next best title.
+function fixRepeatedTitles(all) {
+  const read = all.filter((s) => !s.titleFromAI && s.title);
+  const t = mode(read.map((s) => s.title)), n = read.filter((s) => s.title === t).length;
+  if (!t || read.length < 3 || n < read.length * 0.6) return;
+  for (const s of read) {
+    if (!s.project_name) s.project_name = t;
+    if (s.title === t) s.title = s.titleCands.find((c) => c !== t && !/^\d/.test(c) && !/\b(ROAD|STREET|ST|RD|AVE|NSW|VIC|QLD|SA|WA|TAS|ACT|NT)\b/.test(c.toUpperCase())) || t;
   }
 }
 function autofillProject(all) {
@@ -791,7 +809,7 @@ function findRegions(rem, add, W, H, maxRegions) {
       for (const b of boxes) { const o = out.find((o) => b[0] <= o[2] && b[2] >= o[0] && b[1] <= o[3] && b[3] >= o[1]);
         if (o) { o[0] = Math.min(o[0], b[0]); o[1] = Math.min(o[1], b[1]); o[2] = Math.max(o[2], b[2]); o[3] = Math.max(o[3], b[3]); merged = true; } else out.push([...b]); }
       boxes = out; }
-    if (boxes.length <= maxRegions || gap > 24) break;
+    if (boxes.length <= maxRegions || gap >= 6) break;
     gap *= 2;
   }
   let regs = boxes.map(([r0, c0, r1, c1]) => {
@@ -800,7 +818,7 @@ function findRegions(rem, add, W, H, maxRegions) {
     return { id: "", x0: c0 * cell / W, y0: r0 * cell / H, x1: c1 * cell / W, y1: r1 * cell / H, removed_px: rp, added_px: ap, text_changes: [] };
   });
   regs.sort((a, b) => (b.removed_px + b.added_px) - (a.removed_px + a.added_px));
-  regs = regs.slice(0, maxRegions);
+  regs = regs.slice(0, Math.max(maxRegions, 60));
   regs.sort((a, b) => (Math.round(a.y0 * 10) - Math.round(b.y0 * 10)) || (a.x0 - b.x0));
   regs.forEach((r, i) => { r.id = `R${i + 1}`; });
   return regs;
@@ -951,7 +969,7 @@ async function comparePages(oPage, nPage, maxRegions) {
   for (let i = 0; i < rem.length; i++) { if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
   dA = dB = null;
   await tick();
-  const regions = findRegions(rem, add, W, H, maxRegions);
+  const regions = findRegions(rem, add, W, H, 40);
   const tc = textChanges(await textLines(oPage), await textLines(nPage), o.W, o.H, n.W, n.H);
   for (const r of regions) r.text_changes = tc.filter((c) => c.x >= r.x0 && c.x <= r.x1 && c.y >= r.y0 && c.y <= r.y1);
   const { movR, movA } = detectMoves(rem, add, W, H, regions, tc);
@@ -1056,12 +1074,26 @@ ${tcTxt}
 ${REVIEW_SHAPE}`;
   return normaliseReview(await callClaude(prompt, images), meta.discipline);
 }
-async function callClaude(prompt, images, tier = "complex") {
-  try { return await S.sample.json(prompt, { images, modelTier: tier }); }
-  catch (e) {
-    if (e?.code === "rate_limited") { log("Claude is busy; waiting 30 seconds before one retry."); await sleep(30000); return await S.sample.json(prompt, { images, modelTier: tier }); }
-    throw e;
-  }
+// Claude calls run one at a time. Once the viewer's usage limit is hit, no more calls are made this run.
+S.aiChain = Promise.resolve();
+function callClaude(prompt, images, tier = "complex") {
+  const run = async () => {
+    if (S.usageHit) throw { code: "usage_limit" };
+    try { return await S.sample.json(prompt, { images, modelTier: tier }); }
+    catch (e) {
+      if (e?.code === "rate_limited" && e?.reason === "usage_limit") { S.usageHit = true; throw { code: "usage_limit" }; }
+      if (e?.code === "rate_limited") {
+        log("Claude is busy; waiting 60 seconds before one retry.");
+        await sleep(60000);
+        try { return await S.sample.json(prompt, { images, modelTier: tier }); }
+        catch (e2) { if (e2?.code === "rate_limited") { S.usageHit = true; throw { code: "usage_limit" }; } throw e2; }
+      }
+      throw e;
+    }
+  };
+  const p = S.aiChain.then(run);
+  S.aiChain = p.catch(() => {});
+  return p;
 }
 function pick(v, allowed, dflt) { return allowed.includes(v) ? v : dflt; }
 function normaliseReview(r, ownDiscipline) {
@@ -1090,24 +1122,28 @@ Reply with only JSON: {"description": "...", "cost_impact": one of ${JSON.string
   const ch = normaliseReview({ changes: [{ ...r, category: "Other", change_type: "Added", clouded: "Unclear" }] }, meta.discipline).changes[0];
   return { description: String(r?.description || ""), significance: ch.significance, change: ch, clarifications: (Array.isArray(r?.clarifications) ? r.clarifications : []).map(String) };
 }
+function posName(r) {
+  const cx = (r.x0 + r.x1) / 2, cy = (r.y0 + r.y1) / 2;
+  return `${cy < 0.34 ? "Upper" : cy > 0.66 ? "Lower" : "Middle"} ${cx < 0.34 ? "left" : cx > 0.66 ? "right" : "centre"} of sheet`;
+}
+// Used only when Claude review is not available: one row per change region, not one per piece of text.
 function rulesReview(tc, regions) {
   const changes = [], covered = new Set();
-  const mk = (o) => { const c = { region: "", location: "", category: "Other", change_type: "Modified", description: "", clouded: "Unclear", cost_impact: "Unclear", cost_note: "Not assessed (Claude review not used)", coordination: [], bca_check: "No", bca_note: "", dda_check: "No", dda_note: "", confidence: "Low", ...o }; c.significance = significanceOf(c); return c; };
-  const one = (region, c) => {
-    const text = c.revised || c.previous;
-    const level = /\b(RL|FFL|SSL|FL|TOS|TOC|USS)\b/i.test(text), numeric = /^[\d.,]+\s*(mm|m)?$/i.test(text.trim());
-    const desc = c.type === "modified" ? `Text changed from "${c.previous}" to "${c.revised}".` : c.type === "relocated" ? `"${c.previous}" moved on the sheet.` : c.type === "added" ? `Text added: "${c.revised}".` : `Text removed: "${c.previous}".`;
-    return mk({ region, location: region ? "" : `Sheet position x ${c.x.toFixed(2)}, y ${c.y.toFixed(2)}`, category: level ? "Level / RL" : numeric ? "Dimension" : "Note / specification",
-      change_type: { modified: "Modified", added: "Added", removed: "Removed", relocated: "Moved" }[c.type], description: desc, confidence: "Medium" });
-  };
+  const mk = (o) => { const c = { region: "", location: "", category: "Other", change_type: "Modified", description: "", clouded: "Unclear", cost_impact: "Not assessed", cost_note: "", coordination: [], bca_check: "No", bca_note: "", dda_check: "No", dda_note: "", confidence: "Low", ...o }; c.significance = significanceOf(c); return c; };
+  const fmt = (c) => c.type === "modified" ? `"${c.previous}" to "${c.revised}"` : c.type === "added" ? `"${c.revised}" added` : c.type === "removed" ? `"${c.previous}" removed` : `"${c.previous}" moved`;
+  const summarise = (list) => list.slice(0, 6).map(fmt).join("; ") + (list.length > 6 ? `; and ${list.length - 6} more text changes` : "");
+  const inTitleBlock = (r) => r.x0 > 0.68 && r.y0 > 0.6;
   for (const r of regions) {
-    for (const c of r.text_changes) { covered.add(c); changes.push(one(r.id, c)); }
-    if (!r.text_changes.length) {
-      const kind = r.moved ? "Moved" : r.added_px > 3 * r.removed_px ? "Added" : r.removed_px > 3 * r.added_px ? "Removed" : "Modified";
-      changes.push(mk({ region: r.id, category: "Geometry / layout", change_type: kind, description: `Linework ${kind.toLowerCase()} in region ${r.id}. Review the close-up.` }));
-    }
+    const t = r.text_changes; t.forEach((c) => covered.add(c));
+    const kind = r.moved ? "Moved" : r.added_px > 3 * r.removed_px ? "Added" : r.removed_px > 3 * r.added_px ? "Removed" : "Modified";
+    const numeric = t.some((c) => c.type === "modified" && /\d/.test(c.previous + c.revised));
+    const tb = inTitleBlock(r);
+    changes.push(mk({ region: r.id, location: tb ? "Title block" : posName(r), change_type: kind,
+      category: tb ? "Title block / revision" : numeric ? "Dimension" : t.length ? "Note / specification" : "Geometry / layout",
+      description: tb ? `Title block and revision table updated${t.length ? ": " + summarise(t) : ""}.` : t.length ? `Text changes: ${summarise(t)}.` : `Linework ${kind.toLowerCase()}; see close-up ${r.id}.` }));
   }
-  for (const c of tc) if (!covered.has(c)) changes.push(one("", c));
+  const rest = tc.filter((c) => !covered.has(c));
+  if (rest.length) changes.push(mk({ location: "Various", category: "Note / specification", description: `Other text changes: ${summarise(rest)}.` }));
   return { changes, overall_significance: overallOf(changes), clarifications: [] };
 }
 
@@ -1117,8 +1153,8 @@ async function runComparison() {
   setStep(3); S.stop = false; $("#b-stop").hidden = false;
   $("#p-title").textContent = "Comparing drawings";
   log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? " with Claude review" : " (text and linework only)"}.`);
-  S.results = []; S.aiUsed = false; S.pdf = null; S.word = null;
-  const maxRegions = S.aiOn ? Math.max(2, Math.min(18, S.imgLimit - 3)) : 18;
+  S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiChain = Promise.resolve();
+  const maxRegions = 40, closeups = S.aiOn ? Math.max(2, Math.min(10, S.imgLimit - 3)) : 10;
   const pending = [];
   let done = 0;
   const finish = () => { done++; progress(done / S.pairs.length, `${done} of ${S.pairs.length} sheets done`); };
@@ -1135,20 +1171,22 @@ async function runComparison() {
         res.status = "New";
         const page = await getPage(n.key);
         res.image = await snap(await renderPage(page, scaleForEdge(page, 3500)), 0.9);
-        if (S.aiOn) pending.push(describeNewSheet(res, res.image.blob).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => aiFailed(res, e)).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
+        if (S.aiOn) pending.push(describeNewSheet(res, res.image.blob).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "new"; }).finally(() => { log(`${res.drawing_no}: new sheet.`); finish(); }));
         else { log(`${res.drawing_no}: new sheet.`); finish(); }
       } else {
         const oPage = await getPage(o.key), nPage = await getPage(n.key);
         const cmp = await comparePages(oPage, nPage, maxRegions);
         if (cmp.identical) { res.status = "Unchanged"; res.review = { changes: [], overall_significance: "None", clarifications: [] }; log(`${res.drawing_no}: unchanged.`); finish(); }
         else {
-          res.overlay = cmp.overlay; res.regions = cmp.regions;
-          for (const r of cmp.regions) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
+          res.overlay = cmp.overlay; res.regions = cmp.regions; res.cmp = cmp;
+          // Close-ups for the largest changes (also what Claude sees), in reading order.
+          const top = new Set([...cmp.regions].sort((x, y) => (y.removed_px + y.added_px) - (x.removed_px + x.added_px)).slice(0, closeups).map((r) => r.id));
+          for (const r of cmp.regions) if (top.has(r.id)) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
           const fallback = () => { res.review = rulesReview(cmp.tc, cmp.regions); };
           const done1 = () => { res.status = res.review.changes.length ? "Revised" : "Unchanged"; log(`${res.drawing_no}: ${res.status}${res.status === "Revised" ? `, ${res.review.changes.length} change(s)` : ""}.`); finish(); };
           if (S.aiOn) {
             log(`${res.drawing_no}: ${cmp.regions.length} change region(s) found; sent for Claude review.`);
-            pending.push(reviewWithClaude(res, cmp, res.crops).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); fallback(); }).finally(done1));
+            pending.push(reviewWithClaude(res, cmp, res.crops).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "revised"; fallback(); }).finally(done1));
           } else { fallback(); done1(); }
         }
       }
@@ -1163,6 +1201,10 @@ async function runComparison() {
 }
 function aiFailed(res, e) {
   const code = e?.code || "error";
+  if (code === "usage_limit") {
+    if (!S.usageLogged) { S.usageLogged = true; log("Your Claude usage limit has been reached. The remaining sheets are compared on text and linework only; use Finish Claude review once your usage resets."); }
+    res.aiNote = "Claude review not run yet (usage limit reached)"; return;
+  }
   if (code === "not_granted") { S.aiOn = false; log("Claude review was not allowed, so the remaining sheets use text and linework only."); }
   else if (code === "refused") log(`${res.drawing_no}: Claude declined this sheet; using text and linework only.`);
   else log(`${res.drawing_no}: Claude review failed (${code}); using text and linework only.`);
@@ -1170,7 +1212,7 @@ function aiFailed(res, e) {
 }
 
 // ------------------------------------------------------------------ step 4: results
-const costCell = (c) => (c.cost_impact === "No cost impact" ? "None" : c.cost_impact + (c.cost_note && c.cost_impact !== "Unclear" ? `: ${c.cost_note}` : ""));
+const costCell = (c) => (c.cost_impact === "No cost impact" ? "None" : c.cost_impact + (c.cost_note && !["Unclear", "Not assessed"].includes(c.cost_impact) ? `: ${c.cost_note}` : ""));
 const coordCell = (c) => c.coordination.join(", ") || "None";
 const checkCell = (v, note) => (v === "Yes" ? `Yes${note ? ": " + note : ""}` : "No");
 const refOf = (r, i) => `${r.drawing_no || "?"}/${String(i + 1).padStart(2, "0")}`;
@@ -1180,6 +1222,9 @@ const supersedes = (r) => (r.status === "New" ? "-" : `${r.old_no || r.drawing_n
 
 function renderResults() {
   const R = S.results, count = (s) => R.filter((r) => r.status === s).length;
+  const waiting = R.filter((r) => r.pendingAI);
+  $("#ai-pending").hidden = !waiting.length;
+  if (waiting.length) $("#ai-pending-msg").textContent = `${waiting.length} sheet(s) have not had a Claude review because your Claude usage limit was reached. Their results below come from text and linework only. When your usage resets, finish the review here; the comparison itself does not need to run again.`;
   const changes = R.flatMap((r) => r.review?.changes || []), high = changes.filter((c) => c.significance === "High").length;
   const bca = changes.filter((c) => c.bca_check === "Yes").length, dda = changes.filter((c) => c.dda_check === "Yes").length;
   $("#stats").innerHTML = [[R.length, "Sheets compared"], [count("Revised"), "Sheets revised"], [changes.length, "Changes identified"], [high, "High significance", "hi"],
@@ -1220,6 +1265,25 @@ function zoomable(img) {
   img.addEventListener("click", () => { const z = document.createElement("div"); z.className = "zoom"; const i = new Image(); i.src = img.src; i.alt = ""; z.append(i); z.addEventListener("click", () => z.remove()); document.body.append(z); });
 }
 $("#b-adjust").addEventListener("click", () => { renderPairs(); setStep(2); });
+$("#b-finish").addEventListener("click", async (ev) => {
+  const btn = ev.currentTarget, waiting = S.results.filter((r) => r.pendingAI);
+  if (!S.sample) return;
+  btn.disabled = true; S.usageHit = false; S.usageLogged = false;
+  let done = 0;
+  for (const r of waiting) {
+    btn.textContent = `Reviewing ${r.drawing_no} (${done + 1} of ${waiting.length})…`;
+    try {
+      if (r.pendingAI === "new") r.review = await describeNewSheet(r, r.image.blob);
+      else { r.review = await reviewWithClaude(r, r.cmp, r.crops); r.status = r.review.changes.length ? "Revised" : "Unchanged"; }
+      r.pendingAI = null; r.aiNote = null; S.aiUsed = true; done++;
+    } catch (e) { aiFailed(r, e); if (e?.code === "usage_limit") break; }
+  }
+  S.pdf = S.word = null;
+  btn.disabled = false; btn.textContent = "Finish Claude review";
+  renderResults();
+  $("#dl-note").hidden = false;
+  $("#dl-note").textContent = done === waiting.length ? `Claude reviewed the remaining ${done} sheet(s). Download the report again for the updated version.` : `Claude reviewed ${done} of ${waiting.length} sheet(s) before the usage limit was reached again.`;
+});
 async function offerDownload(kind, btn) {
   const note = $("#dl-note"); note.hidden = false;
   if (!S.downloads) { note.textContent = "Downloads are not available in this view. Open this page in claude.ai to save the report."; return; }
