@@ -1480,7 +1480,9 @@ function addUndescribedAreas(res) {
   const cmp = res.cmp, ch = res.review.changes, { a, gw, gh, cw, ch: chh } = cmp.grid;
   const boxes = ch.map((c) => c.box).filter(Boolean);
   let added = 0;
+  const refd = new Set(ch.filter((c) => !c.auto).map((c) => c.region).filter(Boolean));
   for (const r of cmp.regions) {
+    if (refd.has(r.id) || boxes.some((b) => overlapOf(b, r) >= 0.3 * Math.min(area(b), area(r)))) continue;
     let tot = 0, cov = 0;
     for (let gy = Math.max(0, Math.floor(r.y0 / chh)); gy < Math.min(gh, Math.ceil(r.y1 / chh)); gy++)
       for (let gx = Math.max(0, Math.floor(r.x0 / cw)); gx < Math.min(gw, Math.ceil(r.x1 / cw)); gx++) {
@@ -1489,7 +1491,7 @@ function addUndescribedAreas(res) {
         if (boxes.some((b) => within(pt, b, 0.004))) cov += v;
       }
     const textOnly = !tot && r.text_changes.length && !r.text_changes.some((t) => boxes.some((b) => within(t, b, 0.004)));
-    if ((tot && cov / tot >= 0.6) || (!tot && !textOnly)) continue;
+    if ((tot && cov / tot >= 0.3) || (!tot && !textOnly)) continue;
     const item = rulesReview(r.text_changes, [r]).changes[0];
     if (!item) continue;
     item.description = `${item.description} Detected by the drawing comparison; not described in the review, so check the close-up.`;
@@ -1499,10 +1501,26 @@ function addUndescribedAreas(res) {
   }
   if (added) { res.review.overall_significance = overallOf(ch); log(`${res.drawing_no}: added ${added} changed area(s) the review did not describe.`); }
 }
+function tidyChanges(ch) {
+  const real = ch.filter((c) => !c.auto);
+  const touches = (a, b) => (a.region && a.region === b.region) || (a.box && b.box && overlapOf(a.box, b.box) >= 0.3 * Math.min(area(a.box), area(b.box)));
+  const kept = ch.filter((c) => !c.auto || !real.some((r) => touches(r, c)));
+  const out = [];
+  for (const c of kept) {
+    const same = (o) => o.box && c.box && overlapOf(o.box, c.box) / (area(o.box) + area(c.box) - overlapOf(o.box, c.box)) >= 0.7;
+    const dup = out.find((o) => !o.auto && !c.auto && touches(o, c) && o.category === c.category && o.change_type === c.change_type && (dice(normTitle(o.description), normTitle(c.description)) >= 0.45 || same(o)));
+    if (dup) { if (c.include === false && dup.include !== false) { /* keep the visible one */ } continue; }
+    out.push(c);
+  }
+  return out;
+}
 async function finaliseSheet(res) {
   const cmp = res.cmp; if (!cmp || !res.review) return;
   res.review.ignored_regions = [];
   assignChangeBoxes(res);
+  const n0 = res.review.changes.length;
+  res.review.changes = tidyChanges(res.review.changes);
+  if (res.review.changes.length < n0) log(`${res.drawing_no}: merged ${n0 - res.review.changes.length} duplicate change(s).`);
   addUndescribedAreas(res);
   const groups = changeGroups(res.review.changes);
   const bmp = await createImageBitmap(cmp.overlayBase.blob);
@@ -1546,7 +1564,13 @@ async function reviewWithClaude(meta, cmp, crops) {
   const all = { changes: [], clarifications: [] };
   for (const [k, part] of parts.entries()) {
     const r = await reviewPart(meta, cmp, crops, part, k === 0, parts.length > 1, 0);
-    all.changes.push(...(Array.isArray(r?.changes) ? r.changes : []));
+    // Keep only what this part was asked about: changes in its regions (by id, or by location when no id is given).
+    const ids = new Set(part.map((x) => x.id));
+    const mine = (c) => { const id = String(c?.region || "").toUpperCase().replace(/[^R0-9]/g, "");
+      if (id) return ids.has(id) || !cmp.regions.some((x) => x.id === id);
+      const b = Array.isArray(c?.bbox) && c.bbox.length === 4 ? { x: (c.bbox[0] + c.bbox[2]) / 2, y: (c.bbox[1] + c.bbox[3]) / 2 } : null;
+      return parts.length === 1 || (b ? part.some((x) => within(b, x, 0.01)) || (k === 0 && !cmp.regions.some((x) => within(b, x, 0.01))) : k === 0); };
+    all.changes.push(...(Array.isArray(r?.changes) ? r.changes : []).filter(mine));
     all.clarifications.push(...(Array.isArray(r?.clarifications) ? r.clarifications : []));
   }
   // A change reported by more than one part is kept once.
@@ -1793,6 +1817,17 @@ async function restoreSession(sv) {
     for (const [k, v] of Object.entries(S.project)) { const el = $(`#f-${k}`); if (el) el.value = v; }
     renderFiles("old"); renderFiles("new");
     log(`Opened the comparison saved ${new Date(sv.savedAt).toLocaleString("en-AU")}.`);
+    let fixed = 0;
+    for (const r of S.results) {
+      if (!r.review?.changes?.length || !r.cmp) continue;
+      assignChangeBoxes(r);
+      const n0 = r.review.changes.length, tidy = tidyChanges(r.review.changes);
+      if (tidy.length === n0) continue;
+      $("#p-stage").textContent = `Removing duplicate changes from ${r.drawing_no}…`;
+      r.review.changes = tidy; await finaliseSheet(r);
+      r.review.overall_significance = overallOf(r.review.changes); fixed++;
+    }
+    if (fixed) { log(`Removed duplicate changes from ${fixed} sheet(s).`); S.pdf = S.word = null; saveSoon(); }
     renderResults(); setStep(4);
   } catch (e) { console.error(e); showError(`The saved comparison could not be opened (${e?.message || e}). Upload the packs again.`); }
 }
