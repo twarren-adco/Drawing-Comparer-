@@ -1,6 +1,6 @@
 """Build the publishable artifact page: embeds the ADCO logos as data URIs.
 
-    python artifact/build.py   ->  artifact/drawing-comparer.html
+    python artifact/build.py   ->  artifact/adco-drawing-comparer.html
 """
 import base64
 import os
