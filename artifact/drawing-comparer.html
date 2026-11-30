@@ -133,6 +133,8 @@ details.proj .grid { margin-top: 12px; }
 .check input { width: 18px; height: 18px; }
 .disc { font-size: 12px; color: var(--muted); }
 h3.group { color: var(--blue-ink); margin: 22px 0 10px; font-size: 17px; }
+tr.off td { opacity: .45; }
+td input[type=checkbox], th input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; }
 footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 @media (max-width: 640px) {
   .band .wrap { flex-direction: column; align-items: flex-start; }
@@ -928,25 +930,33 @@ function drawLegend(ctx, W) {
 }
 
 // Close-up of one region: superseded (grey frame) beside revised (blue frame), rendered straight from the PDFs.
+// Close-up of one region rendered straight from the PDFs at high resolution: superseded (grey frame) and revised
+// (blue frame), side by side for tall areas or one above the other for wide areas, whichever fills an A4 landscape page best.
 async function regionComposite(oPage, nPage, r, shiftPt) {
   const o = pageSize(oPage), n = pageSize(nPage);
   let x0 = r.x0 * o.W, y0 = r.y0 * o.H, x1 = r.x1 * o.W, y1 = r.y1 * o.H;
-  const minSide = Math.max(o.W, o.H) * 0.10;
-  const w = Math.max(x1 - x0, minSide, (y1 - y0) * 0.9), h = Math.max(y1 - y0, minSide * 0.75, (x1 - x0) * 0.6);
+  const minSide = Math.max(o.W, o.H) * 0.06;
+  const w = Math.max(x1 - x0, minSide), h = Math.max(y1 - y0, minSide * 0.6);
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   x0 = Math.min(Math.max(0, cx - w / 2), Math.max(0, o.W - w)); y0 = Math.min(Math.max(0, cy - h / 2), Math.max(0, o.H - h));
   const clipO = { x: x0, y: y0, w: Math.min(w, o.W), h: Math.min(h, o.H) };
   const sx = n.W / o.W, sy = n.H / o.H;
   const clipN = { x: clipO.x * sx - shiftPt[1], y: clipO.y * sy - shiftPt[0], w: clipO.w * sx, h: clipO.h * sy };
-  const scale = Math.min(450 / 72, 1700 / Math.max(clipO.w, clipO.h));
+  const a = clipO.w / clipO.h, PAGE = 269 / 160;
+  const sideScale = Math.min(PAGE / (2 * a), 1), stackScale = Math.min(PAGE / a, 0.5);
+  const stacked = stackScale > sideScale;
+  const scale = Math.min(600 / 72, 2600 / Math.max(clipO.w, clipO.h));
   const L = await renderPage(oPage, scale, clipO), R = await renderPage(nPage, scale, clipN);
-  const gap = 24, bw = 4, out = document.createElement("canvas");
-  out.width = L.width + R.width + gap + bw * 4; out.height = Math.max(L.height, R.height) + bw * 2;
+  const gap = 28, bw = 5, out = document.createElement("canvas");
+  out.width = stacked ? Math.max(L.width, R.width) + bw * 2 : L.width + R.width + gap + bw * 4;
+  out.height = stacked ? L.height + R.height + gap + bw * 4 : Math.max(L.height, R.height) + bw * 2;
   const ctx = out.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, out.width, out.height);
-  ctx.drawImage(L, bw, bw); ctx.drawImage(R, L.width + gap + bw * 3, bw);
+  const rx = stacked ? bw : L.width + gap + bw * 3, ry = stacked ? L.height + gap + bw * 3 : bw;
+  ctx.drawImage(L, bw, bw); ctx.drawImage(R, rx, ry);
   ctx.lineWidth = bw;
   ctx.strokeStyle = "#8A8C8F"; ctx.strokeRect(bw / 2, bw / 2, L.width + bw, L.height + bw);
-  ctx.strokeStyle = "#0047BB"; ctx.strokeRect(L.width + gap + bw * 2.5, bw / 2, R.width + bw, R.height + bw);
+  ctx.strokeStyle = "#0047BB"; ctx.strokeRect(rx - bw / 2, ry - bw / 2, R.width + bw, R.height + bw);
+  out.stacked = stacked;
   return out;
 }
 
@@ -1074,7 +1084,7 @@ async function comparePages(oPage, nPage, maxRegions) {
     octx.fillText(label, r.kind === "column" ? x + 10 : x + Math.max(10, w - tw - 20), r.kind === "column" ? y + h / 2 : y + Math.min(h - 10, fs + 16));
   }
   drawLegend(octx, W);
-  const out = { regions, tc, titleBlock: tb, shiftPt: [dy / scale, dx / scale], identical: !nRem && !nAdd && !tc.length,
+  const out = { regions, tc, titleBlock: tb, scale, shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], identical: !nRem && !nAdd && !tc.length,
     overlay: await snap(ov, 0.92), oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
   cO = cN = null;
   return out;
@@ -1100,6 +1110,10 @@ How to work:
 4. Report every real change on the drawing itself, one entry per distinct change, including changes the consultant has not clouded. This includes linework, dimensions, levels, tags, text and notes placed on the drawing.
    EXCLUDE everything in the title block: revision table and revision descriptions, issue dates and stamps, issue purpose, drawing number and revision, consultant, client and project panels, logos, and any notes or "please note" blocks inside the title block. On the overlay the title block is shaded grey and labelled excluded; changes there have already been removed from the text differences. Never report them.
 5. Ignore rendering noise, a whole-sheet shift, or identical text that has only re-flowed. Do not invent changes you cannot see.
+   Revision clouds and revision tags (triangles or circles holding a revision number):
+   a. Clouds and tags from earlier revisions that no longer appear on the revised drawing are NOT changes. Ignore them, and ignore any note or text that was attached only to such a cloud.
+   b. A cloud or tag that is new on the revised drawing is not a change in itself. Report the change it encloses and set clouded to "Yes".
+   c. Anything added, removed or moved on the revised drawing without a new cloud is still a change: report it with clouded "No".
 6. description: one or two sentences stating exactly what changed, quoting the previous and revised values verbatim where there are any (for example: Office 01 width dimension changed from 3600 to 3900 as the internal wall moved east).
 7. location: grid reference, room or element, so a reader can find it (do not repeat the region id; it is recorded separately).
 8. cost_impact: "Additional cost" if the change adds scope, material, labour or complexity; "Cost saving" if it removes or reduces them; "No cost impact" for annotation, drafting or like-for-like changes; "Unclear" if it cannot be judged from the drawings. cost_note: a few words on why.
@@ -1114,7 +1128,8 @@ const REVIEW_SHAPE = `Reply with only one JSON object of this shape:
    "cost_impact": one of ${JSON.stringify(COST)}, "cost_note": "...",
    "coordination": array of zero or more of ${JSON.stringify(DISCIPLINES.filter((d) => d !== "Other"))},
    "bca_check": "Yes" | "No", "bca_note": "...", "dda_check": "Yes" | "No", "dda_note": "...", "confidence": "High" | "Medium" | "Low"}],
- "clarifications": ["..."]}`;
+ "clarifications": ["..."],
+ "ignored_regions": ["region ids whose only differences are removed old clouds or tags, new clouds or tags themselves, or noise"]}`;
 
 // Significance is a fixed rule on the assessed impacts, so every rating can be explained.
 const SIGNIFICANCE_RULE = "High: additional cost or a cost saving, a BCA or DDA check required, or a structural change. Medium: coordination with another discipline required, an unclear cost impact, or a physical change (dimension, level, setout, layout, element, services or finish). Low: notes, tags, title block and other drafting changes with none of the above.";
@@ -1130,6 +1145,27 @@ function fmtTC(c) {
   const p = `(${c.x.toFixed(2)}, ${c.y.toFixed(2)})`;
   return c.type === "relocated" ? `[moved] ${JSON.stringify(c.previous)} moved from ${p} to (${c.to_x.toFixed(2)}, ${c.to_y.toFixed(2)})`
     : `[${c.type}] at ${p}: ${JSON.stringify(c.previous)} -> ${JSON.stringify(c.revised)}`;
+}
+// Repaint regions that only held cloud or tag changes in plain grey, so the overlay shows real changes only.
+async function cleanOverlay(res) {
+  const ids = res.review?.ignored_regions || [], cmp = res.cmp;
+  if (!ids.length || !res.overlay || !cmp || !res.nKey) return;
+  const bmp = await createImageBitmap(res.overlay.blob);
+  const c = document.createElement("canvas"); c.width = bmp.width; c.height = bmp.height;
+  const ctx = c.getContext("2d"); ctx.drawImage(bmp, 0, 0);
+  const W = c.width, H = c.height, sc = cmp.scale, nPage = await getPage(res.nKey), pad = Math.max(6, Math.round(W / 500));
+  for (const id of ids) {
+    const r = cmp.regions.find((x) => x.id === id); if (!r) continue;
+    const px0 = Math.max(0, Math.floor(r.x0 * W) - pad), py0 = Math.max(0, Math.floor(r.y0 * H) - pad), px1 = Math.min(W, Math.ceil(r.x1 * W) + pad), py1 = Math.min(H, Math.ceil(r.y1 * H) + pad);
+    const patch = await renderPage(nPage, sc, { x: (px0 - cmp.shiftPx[1]) / sc, y: (py0 - cmp.shiftPx[0]) / sc, w: (px1 - px0) / sc, h: (py1 - py0) / sc });
+    const pc = patch.getContext("2d"), d = pc.getImageData(0, 0, patch.width, patch.height), q = d.data;
+    for (let i = 0; i < q.length; i += 4) { const v = 255 - (255 - (q[i] * 299 + q[i + 1] * 587 + q[i + 2] * 114) / 1000) * 0.62; q[i] = q[i + 1] = q[i + 2] = v; }
+    pc.putImageData(d, 0, 0);
+    ctx.drawImage(patch, px0, py0, px1 - px0, py1 - py0);
+  }
+  drawLegend(ctx, W);
+  res.overlay = await snap(c, 0.92);
+  res.crops = res.crops.filter((x) => !ids.includes(x.id));
 }
 async function reviewWithClaude(meta, cmp, crops) {
   const images = [cmp.oldFull, cmp.newFull, cmp.overlaySmall, ...crops.map((c) => c.blob)];
@@ -1188,7 +1224,8 @@ function normaliseReview(r, ownDiscipline) {
     ch.significance = significanceOf(ch);
     return ch;
   });
-  return { changes, overall_significance: overallOf(changes), clarifications: (Array.isArray(r.clarifications) ? r.clarifications : []).map(String) };
+  const ignored = (Array.isArray(r.ignored_regions) ? r.ignored_regions : []).map((x) => String(x).toUpperCase().replace(/[^R0-9]/g, "")).filter((x) => /^R\d+$/.test(x) && !changes.some((c) => c.region === x));
+  return { changes, overall_significance: overallOf(changes), ignored_regions: ignored, clarifications: (Array.isArray(r.clarifications) ? r.clarifications : []).map(String) };
 }
 async function describeNewSheet(meta, img) {
   const r = await callClaude(`${REVIEW_RULES}
@@ -1238,7 +1275,7 @@ async function runComparison() {
     if (S.stop) break;
     const o = sheetByKey(pair.old), n = sheetByKey(pair.new), ref = n || o;
     const res = { drawing_no: ref.drawing_no, title: ref.title, old_rev: o?.revision || "", new_rev: n?.revision || "", status: "", review: null, crops: [], overlay: null, image: null,
-      discipline: ref.discipline || "Other", consultant: S.consultants?.[ref.discipline] || ref.consultant || "", basis: pair.basis, old_no: o?.drawing_no || "", old_title: o?.title || "" };
+      discipline: ref.discipline || "Other", consultant: S.consultants?.[ref.discipline] || ref.consultant || "", basis: pair.basis, old_no: o?.drawing_no || "", old_title: o?.title || "", nKey: n?.key || null };
     S.results.push(res);
     progress(done / S.pairs.length, `Comparing ${ref.drawing_no || "sheet"} (${done + 1} of ${S.pairs.length})`);
     try {
@@ -1257,12 +1294,12 @@ async function runComparison() {
           res.overlay = cmp.overlay; res.regions = cmp.regions; res.cmp = cmp;
           // Close-ups for the largest changes (also what Claude sees), in reading order.
           const top = new Set([...cmp.regions].sort((x, y) => (y.removed_px + y.added_px) - (x.removed_px + x.added_px)).slice(0, closeups).map((r) => r.id));
-          for (const r of cmp.regions) if (top.has(r.id)) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
+          for (const r of cmp.regions) if (top.has(r.id)) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt); res.crops.push({ id: r.id, stacked: c.stacked, ...(await snap(c, 0.95)) }); }
           const fallback = () => { res.review = rulesReview(cmp.tc, cmp.regions); };
           const done1 = () => { res.status = res.review.changes.length ? "Revised" : "Unchanged"; log(`${res.drawing_no}: ${res.status}${res.status === "Revised" ? `, ${res.review.changes.length} change(s)` : ""}.`); finish(); };
           if (S.aiOn) {
             log(`${res.drawing_no}: ${cmp.regions.length} change region(s) found; sent for Claude review.`);
-            pending.push(reviewWithClaude(res, cmp, res.crops).then((r) => { res.review = r; S.aiUsed = true; }).catch((e) => { aiFailed(res, e); res.pendingAI = "revised"; fallback(); }).finally(done1));
+            pending.push(reviewWithClaude(res, cmp, res.crops).then(async (r) => { res.review = r; S.aiUsed = true; await cleanOverlay(res); }).catch((e) => { aiFailed(res, e); res.pendingAI = "revised"; fallback(); }).finally(done1));
           } else { fallback(); done1(); }
         }
       }
@@ -1310,7 +1347,7 @@ function renderResults() {
   $("#match-hint").textContent = `(${R.filter((r) => r.status !== "New" && r.status !== "Withdrawn").length} matched, ${renum} renumbered or retitled, ${count("New")} new, ${count("Withdrawn")} withdrawn)`;
   $("#match-body").innerHTML = R.map((r) => `<tr><td>${esc(r.discipline)}</td><td>${r.status === "New" ? "-" : esc((r.old_no || r.drawing_no) + " rev " + (r.old_rev || "?"))}</td><td>${r.status === "Withdrawn" ? "-" : esc(r.drawing_no + " rev " + (r.new_rev || "?"))}</td><td>${esc(r.basis)}</td></tr>`).join("");
   const cards = $("#cards"); cards.innerHTML = "";
-  cards.insertAdjacentHTML("beforeend", `<p class="hint"><b>Significance.</b> ${esc(SIGNIFICANCE_RULE)}</p>`);
+  cards.insertAdjacentHTML("beforeend", `<p class="hint"><b>Choose what goes in the report.</b> Every change is ticked. Untick any you want left out, then download the report.</p><p class="hint"><b>Significance.</b> ${esc(SIGNIFICANCE_RULE)}</p>`);
   let lastDisc = null;
   for (const r of orderBy(R)) {
     if (r.discipline !== lastDisc) { lastDisc = r.discipline; const h = document.createElement("h3"); h.className = "group"; h.textContent = r.discipline + (r.consultant ? `  |  ${r.consultant}` : ""); cards.append(h); }
@@ -1322,8 +1359,9 @@ function renderResults() {
     if (r.error) html += `<p class="hint">Error: ${esc(r.error)}</p>`;
     if (r.aiNote) html += `<p class="hint">${esc(r.aiNote)}; descriptions come from text and linework differences.</p>`;
     if (rv.description) html += `<p>${esc(rv.description)}</p>`;
-    if (ch.length) html += `<div class="scroll"><table><thead><tr><th>Ref</th><th>Region</th><th>Location</th><th>Category</th><th>Description</th><th>Cost impact</th><th>Coordination</th><th>BCA check</th><th>DDA check</th><th>Clouded</th><th>Significance</th></tr></thead><tbody>${ch.map((c, i) =>
-      `<tr><td>${String(i + 1).padStart(2, "0")}</td><td>${esc(c.region || "-")}</td><td>${esc(c.location)}</td><td>${esc(c.category)}</td><td>${esc(c.description)}</td><td>${esc(costCell(c))}</td><td>${esc(coordCell(c))}</td><td>${esc(checkCell(c.bca_check, c.bca_note))}</td><td>${esc(checkCell(c.dda_check, c.dda_note))}</td><td>${esc(c.clouded)}</td><td><span class="pill p-${esc(c.significance)}">${esc(c.significance)}</span></td></tr>`).join("")}</tbody></table></div>`;
+    const ri = S.results.indexOf(r);
+    if (ch.length) html += `<div class="scroll"><table><thead><tr><th><input type="checkbox" id="inc-all-${ri}" data-all="${ri}" aria-label="Include all changes for ${esc(r.drawing_no)}" ${ch.every((c) => c.include !== false) ? "checked" : ""}></th><th>Ref</th><th>Region</th><th>Location</th><th>Category</th><th>Description</th><th>Cost impact</th><th>Coordination</th><th>BCA check</th><th>DDA check</th><th>Clouded</th><th>Significance</th></tr></thead><tbody>${ch.map((c, i) =>
+      `<tr${c.include === false ? ' class="off"' : ""}><td><input type="checkbox" id="inc-${ri}-${i}" data-r="${ri}" data-i="${i}" aria-label="Include change ${i + 1}" ${c.include !== false ? "checked" : ""}></td><td>${String(i + 1).padStart(2, "0")}</td><td>${esc(c.region || "-")}</td><td>${esc(c.location)}</td><td>${esc(c.category)}</td><td>${esc(c.description)}</td><td>${esc(costCell(c))}</td><td>${esc(coordCell(c))}</td><td>${esc(checkCell(c.bca_check, c.bca_note))}</td><td>${esc(checkCell(c.dda_check, c.dda_note))}</td><td>${esc(c.clouded)}</td><td><span class="pill p-${esc(c.significance)}">${esc(c.significance)}</span></td></tr>`).join("")}</tbody></table></div>`;
     if (rv.clarifications?.length) html += `<h4>Items for clarification</h4><ul>${rv.clarifications.map((q) => `<li>${esc(q)}</li>`).join("")}</ul>`;
     html += `</div>`;
     d.innerHTML = html;
@@ -1341,6 +1379,20 @@ function zoomable(img) {
   img.addEventListener("click", () => { const z = document.createElement("div"); z.className = "zoom"; const i = new Image(); i.src = img.src; i.alt = ""; z.append(i); z.addEventListener("click", () => z.remove()); document.body.append(z); });
 }
 $("#b-adjust").addEventListener("click", () => { renderPairs(); setStep(2); });
+$("#cards").addEventListener("change", (e) => {
+  const t = e.target; if (t.type !== "checkbox") return;
+  if (t.dataset.all !== undefined) {
+    const r = S.results[+t.dataset.all];
+    r.review.changes.forEach((c, i) => { c.include = t.checked; const box = $(`#inc-${t.dataset.all}-${i}`); if (box) { box.checked = t.checked; box.closest("tr").classList.toggle("off", !t.checked); } });
+  } else if (t.dataset.r !== undefined) {
+    const r = S.results[+t.dataset.r]; r.review.changes[+t.dataset.i].include = t.checked;
+    t.closest("tr").classList.toggle("off", !t.checked);
+    const all = $(`#inc-all-${t.dataset.r}`); if (all) all.checked = r.review.changes.every((c) => c.include !== false);
+  } else return;
+  S.pdf = S.word = null;
+  const n = S.results.reduce((a, r) => a + (r.review?.changes || []).filter((c) => c.include !== false).length, 0);
+  $("#dl-note").hidden = false; $("#dl-note").textContent = `${n} change(s) will be included in the report.`;
+});
 $("#b-finish").addEventListener("click", async (ev) => {
   const btn = ev.currentTarget, waiting = S.results.filter((r) => r.pendingAI);
   if (!S.sample) return;
@@ -1350,7 +1402,7 @@ $("#b-finish").addEventListener("click", async (ev) => {
     btn.textContent = `Reviewing ${r.drawing_no} (${done + 1} of ${waiting.length})…`;
     try {
       if (r.pendingAI === "new") r.review = await describeNewSheet(r, r.image.blob);
-      else { r.review = await reviewWithClaude(r, r.cmp, r.crops); r.status = r.review.changes.length ? "Revised" : "Unchanged"; }
+      else { r.review = await reviewWithClaude(r, r.cmp, r.crops); await cleanOverlay(r); r.status = r.review.changes.length ? "Revised" : "Unchanged"; }
       r.pendingAI = null; r.aiNote = null; S.aiUsed = true; done++;
     } catch (e) { aiFailed(r, e); if (e?.code === "usage_limit") break; }
   }
@@ -1381,13 +1433,17 @@ $("#b-docx").addEventListener("click", (e) => offerDownload("word", e.currentTar
 const REPORT_TITLE = "Drawing revision comparison report";
 function reportModel() {
   const R = orderBy(S.results);
-  const register = R.map((r) => [r.discipline, r.drawing_no || "(not read)", r.title || "", r.new_rev || "-", supersedes(r), r.status,
-    r.status === "Revised" ? String(r.review?.changes?.length || 0) : "-",
-    r.status === "New" ? (r.review?.significance || "-") : (r.review?.overall_significance && r.review.overall_significance !== "None" ? r.review.overall_significance : "-")]);
-  const groups = DISCIPLINES.map((d) => ({ discipline: d, consultant: S.consultants?.[d] || "", sheets: R.filter((r) => r.discipline === d && r.status === "Revised") })).filter((g) => g.sheets.length);
-  const schedule = (r) => r.review.changes.map((c, i) => [refOf(r, i), c.region || "-", c.location, c.category, c.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note), c.clouded, c.significance]);
+  const incl = (r) => (r.review?.changes || []).map((c, i) => ({ c, i })).filter((x) => x.c.include !== false);
+  const register = R.map((r) => { const k = incl(r), rev = r.status === "Revised";
+    return [r.discipline, r.drawing_no || "(not read)", r.title || "", r.new_rev || "-", supersedes(r), rev && !k.length ? "No changes reported" : r.status,
+      rev ? String(k.length) : "-",
+      r.status === "New" ? (r.review?.significance || "-") : (rev && k.length ? overallOf(k.map((x) => x.c)) : "-")]; });
+  const groups = DISCIPLINES.map((d) => ({ discipline: d, consultant: S.consultants?.[d] || "", sheets: R.filter((r) => r.discipline === d && r.status === "Revised" && incl(r).length) })).filter((g) => g.sheets.length);
+  // Close-ups only for regions that hold an included change.
+  const cropsFor = (r) => { const k = incl(r), regs = new Set(k.map((x) => x.c.region).filter(Boolean)); return regs.size ? r.crops.filter((c) => regs.has(c.id)) : (k.length ? r.crops : []); };
+  const schedule = (r) => incl(r).map(({ c, i }) => [refOf(r, i), c.region || "-", c.location, c.category, c.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note), c.clouded, c.significance]);
   const actions = [];
-  for (const r of R) (r.review?.changes || []).forEach((c, i) => {
+  for (const r of R) incl(r).forEach(({ c, i }) => {
     if (c.cost_impact === "Additional cost" || c.cost_impact === "Cost saving" || c.coordination.length || c.bca_check === "Yes" || c.dda_check === "Yes")
       actions.push([refOf(r, i), r.discipline, c.description, costCell(c), coordCell(c), checkCell(c.bca_check, c.bca_note), checkCell(c.dda_check, c.dda_note)]);
   });
@@ -1401,7 +1457,7 @@ function reportModel() {
     "Changes to colour, line weight or hatching alone may not be detected.",
     S.aiUsed ? "Change descriptions and impact assessments are AI-assisted. Verify cost, BCA and DDA items against the drawings before acting on them."
       : "Claude review was not used for this report, so changes come from text and linework differences only and impacts are not assessed."];
-  return { R, register, groups, schedule, actions, clar, lims,
+  return { R, register, groups, schedule, cropsFor, actions, clar, lims,
     news: R.filter((r) => r.status === "New"), gone: R.filter((r) => r.status === "Withdrawn"), errs: R.filter((r) => r.status === "Error"),
     renum: R.filter((r) => r.status !== "New" && r.old_no && r.old_no !== r.drawing_no) };
 }
@@ -1468,13 +1524,11 @@ async function buildPdf() {
       table(["Ref", "Region", "Location", "Category", "Description", "Cost impact", "Coordination", "BCA check", "DDA check", "Clouded", "Significance"], m.schedule(r),
         [2.1, 1.2, 2.6, 2.1, 7.2, 2.8, 2.4, 2.6, 2.6, 1.4, 1.9], 10, 7);
       if (r.overlay) { newPage(); heading(`${r.drawing_no} change overlay`, 10, CHAR, 0); await image(r.overlay, UW, PH - y - M.b - 4, true); }
-      if (r.crops.length) {
-        newPage(); heading(`${r.drawing_no} close-ups`, 10, CHAR, 0);
-        for (const c of r.crops) {
-          const s = Math.min(UW / c.w, 120 / c.h); ensure(c.h * s + 9);
-          doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...BLUE); doc.text(c.id, M.l, y + 3); y += 5;
-          await image(c, UW, 120, true);
-        }
+      const crops = m.cropsFor(r);
+      for (const c of crops) {
+        newPage();
+        doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(...BLUE); doc.text(`${r.drawing_no} ${c.id}`, M.l, y + 3); y += 6;
+        await image(c, UW, PH - y - M.b - 2, true);
       }
     }
   }
@@ -1559,7 +1613,7 @@ async function buildWord() {
     kids.push(h(`2.${gi + 1}.${n + 1} ${r.drawing_no || "(number not read)"} ${r.title || ""}  rev ${r.new_rev || "?"}${r.old_no && r.old_no !== r.drawing_no ? `  (supersedes ${r.old_no})` : ""}`, HeadingLevel.HEADING_3));
     kids.push(table(["Ref", "Region", "Location", "Category", "Description", "Cost impact", "Coordination", "BCA check", "DDA check", "Clouded", "Significance"], [2.1, 1.2, 2.6, 2.1, 7.2, 2.8, 2.4, 2.6, 2.6, 1.4, 1.9], m.schedule(r), 10, 14));
     if (r.overlay) { kids.push(brk()); kids.push(await picture(r.overlay, usableCm, 15.5)); }
-    if (r.crops.length) { kids.push(brk()); for (const c of r.crops) { kids.push(new Paragraph({ keepNext: true, children: [run(c.id, { bold: true, color: BLUE })] })); kids.push(await picture(c, usableCm, 12)); } }
+    for (const c of m.cropsFor(r)) { kids.push(brk()); kids.push(new Paragraph({ keepNext: true, children: [run(`${r.drawing_no} ${c.id}`, { bold: true, color: BLUE })] })); kids.push(await picture(c, usableCm, 15)); }
   }
   kids.push(brk(), h("3. Cost, coordination and compliance actions", HeadingLevel.HEADING_1));
   kids.push(m.actions.length ? table(["Ref", "Discipline", "Change", "Cost impact", "Coordination", "BCA check", "DDA check"], [2.2, 2.2, 9, 3.2, 3, 3.2, 3.2], m.actions) : para("No changes need cost, coordination, BCA or DDA follow-up."));
