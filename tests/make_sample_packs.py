@@ -41,7 +41,8 @@ def title_block(c, dwg, rev, title, revs, consultant="SAMPLE ARCHITECTS"):
     c.setFont("Helvetica-Bold", 18)
     c.drawString(x0 + 6, y0 + 20, dwg)
     c.drawString(x0 + 180, y0 + 20, rev)
-    # Revision table above the title block.
+    # Revision table above the title block, boxed as on real sheets.
+    c.rect(x0, y0 + 120, W - 15 - x0, 12 * (len(revs) + 1) + 14)
     ty = y0 + 130
     c.setFont("Helvetica", 7)
     for i, (r, d, desc) in enumerate(revs):

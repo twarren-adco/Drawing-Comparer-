@@ -950,6 +950,52 @@ async function regionComposite(oPage, nPage, r, shiftPt) {
   return out;
 }
 
+// Find the title block from its border lines: a strip across the bottom, a column down the right, or a box in the
+// bottom-right corner. Returns rectangles as fractions of the sheet. Everything inside them is left out of the comparison.
+function detectTitleBlock(ink, W, H) {
+  const g = Math.max(3, Math.round(W / 1500));
+  const rowRun = new Int32Array(H), rowEnd = new Int32Array(H), colRun = new Int32Array(W), colEnd = new Int32Array(W);
+  for (let y = 0; y < H; y++) {
+    let cur = 0, miss = 0, best = 0, end = 0; const row = y * W;
+    for (let x = 0; x < W; x++) {
+      if (ink[row + x]) { cur += 1 + miss; miss = 0; if (cur > best) { best = cur; end = x; } }
+      else if (cur) { if (++miss > g) { cur = 0; miss = 0; } }
+    }
+    rowRun[y] = best; rowEnd[y] = end;
+  }
+  const cur = new Int32Array(W), miss = new Int32Array(W);
+  for (let y = 0; y < H; y++) { const row = y * W;
+    for (let x = 0; x < W; x++) {
+      if (ink[row + x]) { cur[x] += 1 + miss[x]; miss[x] = 0; if (cur[x] > colRun[x]) { colRun[x] = cur[x]; colEnd[x] = y; } }
+      else if (cur[x]) { if (++miss[x] > g) { cur[x] = 0; miss[x] = 0; } }
+    } }
+  // Sheet frame.
+  let fb = H - 1, ft = 0, fr = W - 1, fl = 0;
+  for (let y = H - 1; y > H * 0.85; y--) if (rowRun[y] >= W * 0.75) { fb = y; break; }
+  for (let y = 0; y < H * 0.15; y++) if (rowRun[y] >= W * 0.75) { ft = y; break; }
+  for (let x = W - 1; x > W * 0.85; x--) if (colRun[x] >= H * 0.75) { fr = x; break; }
+  for (let x = 0; x < W * 0.15; x++) if (colRun[x] >= H * 0.75) { fl = x; break; }
+  const fw = fr - fl, fh = fb - ft, rects = [];
+  // Strip across the bottom.
+  for (let y = Math.round(ft + fh * 0.6); y < fb - fh * 0.025; y++)
+    if (rowRun[y] >= fw * 0.8) { if (fb - y <= fh * 0.4) rects.push({ x0: 0, y0: (y - 2) / H, x1: 1, y1: 1, kind: "strip" }); break; }
+  // Column down the right-hand side.
+  for (let x = Math.round(fl + fw * 0.6); x < fr - fw * 0.025; x++)
+    if (colRun[x] >= fh * 0.8) { if (fr - x <= fw * 0.4) rects.push({ x0: (x - 2) / W, y0: 0, x1: 1, y1: 1, kind: "column" }); break; }
+  // Box in the bottom-right corner: a horizontal line running to the right edge, met by a vertical line running to the bottom.
+  if (!rects.length) {
+    for (let y = Math.round(ft + fh * 0.45); y < fb - fh * 0.03; y++) {
+      if (rowRun[y] < fw * 0.12 || rowEnd[y] < fr - fw * 0.015) continue;
+      const xl = rowEnd[y] - rowRun[y];
+      let ok = false;
+      for (let x = Math.max(0, xl - 4); x <= Math.min(W - 1, xl + 4) && !ok; x++) ok = colRun[x] >= (fb - y) * 0.8 && colEnd[x] >= fb - fh * 0.015;
+      if (ok && (fr - xl) * (fb - y) <= fw * fh * 0.35) { rects.push({ x0: (xl - 2) / W, y0: (y - 2) / H, x1: 1, y1: 1, kind: "box" }); break; }
+    }
+  }
+  return rects;
+}
+const inRects = (rects, x, y) => rects.some((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
+
 async function comparePages(oPage, nPage, maxRegions) {
   const o = pageSize(oPage), n = pageSize(nPage);
   const scale = Math.min(170 / 72, 5200 / Math.max(o.W, o.H));
@@ -965,12 +1011,34 @@ async function comparePages(oPage, nPage, maxRegions) {
   const tol = Math.max(1, Math.round(scale * 72 / 75));
   let dA = dilate(inkA, W, H, tol), dB = dilate(inkB, W, H, tol);
   const rem = new Uint8Array(W * H), add = new Uint8Array(W * H);
+  // Leave the title block (revision table, issue dates, consultant panels, drawing number) out of the comparison.
+  // Detect on both sheets and combine, with a small margin, so a revision table that grew is still fully excluded.
+  const tb = [];
+  for (const r of [...detectTitleBlock(inkA, W, H), ...detectTitleBlock(inkB, W, H)]) {
+    const same = tb.find((t) => t.kind === r.kind);
+    if (same) { same.x0 = Math.min(same.x0, r.x0); same.y0 = Math.min(same.y0, r.y0); } else tb.push({ ...r });
+  }
+  for (const r of tb) { if (r.kind !== "column") r.y0 = Math.max(0, r.y0 - 0.006); if (r.kind !== "strip") r.x0 = Math.max(0, r.x0 - 0.004); }
+  const skip = new Uint8Array(W * H);
+  for (const r of tb) { const x0 = Math.floor(r.x0 * W), y0 = Math.floor(r.y0 * H), x1 = Math.ceil(r.x1 * W), y1 = Math.ceil(r.y1 * H);
+    for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) skip.fill(1, y * W + Math.max(0, x0), y * W + Math.min(W, x1)); }
   let nRem = 0, nAdd = 0;
-  for (let i = 0; i < rem.length; i++) { if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
+  for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
   dA = dB = null;
   await tick();
   const regions = findRegions(rem, add, W, H, 40);
-  const tc = textChanges(await textLines(oPage), await textLines(nPage), o.W, o.H, n.W, n.H);
+  const tc = textChanges(await textLines(oPage), await textLines(nPage), o.W, o.H, n.W, n.H)
+    .filter((c) => !(inRects(tb, c.x, c.y) || (c.type === "added" && inRects(tb, c.x, c.y)) || (c.type === "relocated" && inRects(tb, c.to_x, c.to_y) && inRects(tb, c.x, c.y))));
+  // Every text change on the drawing gets a region, even when it is too small to show up in the linework.
+  for (const c of tc) {
+    if (regions.some((r) => c.x >= r.x0 && c.x <= r.x1 && c.y >= r.y0 && c.y <= r.y1)) continue;
+    const bs = c.boxes || [c.from, c.to].filter(Boolean); if (!bs.length) continue;
+    const pad = 0.006;
+    regions.push({ id: "", x0: Math.max(0, Math.min(...bs.map((b) => b[0])) - pad), y0: Math.max(0, Math.min(...bs.map((b) => b[1])) - pad),
+      x1: Math.min(1, Math.max(...bs.map((b) => b[2])) + pad), y1: Math.min(1, Math.max(...bs.map((b) => b[3])) + pad), removed_px: 0, added_px: 0, text_changes: [] });
+  }
+  regions.sort((a, b) => (Math.round(a.y0 * 10) - Math.round(b.y0 * 10)) || (a.x0 - b.x0));
+  regions.forEach((r, i) => { r.id = `R${i + 1}`; });
   for (const r of regions) r.text_changes = tc.filter((c) => c.x >= r.x0 && c.x <= r.x1 && c.y >= r.y0 && c.y <= r.y1);
   const { movR, movA } = detectMoves(rem, add, W, H, regions, tc);
   await tick();
@@ -998,8 +1066,15 @@ async function comparePages(oPage, nPage, maxRegions) {
     octx.fillStyle = css(COL.box); octx.fillText(r.id, r.x0 * W + 9, r.y0 * H + fs + 6);
   }
   octx.setLineDash([]);
+  for (const r of tb) {
+    const x = r.x0 * W, y = r.y0 * H, w = (r.x1 - r.x0) * W, h = (r.y1 - r.y0) * H;
+    octx.fillStyle = "rgba(225,228,235,0.75)"; octx.fillRect(x, y, w, h);
+    octx.font = `bold ${fs}px Arial, sans-serif`; octx.fillStyle = "#58595B";
+    const label = "Title block (excluded from comparison)", tw = octx.measureText(label).width;
+    octx.fillText(label, r.kind === "column" ? x + 10 : x + Math.max(10, w - tw - 20), r.kind === "column" ? y + h / 2 : y + Math.min(h - 10, fs + 16));
+  }
   drawLegend(octx, W);
-  const out = { regions, tc, shiftPt: [dy / scale, dx / scale], identical: !nRem && !nAdd && !tc.length,
+  const out = { regions, tc, titleBlock: tb, shiftPt: [dy / scale, dx / scale], identical: !nRem && !nAdd && !tc.length,
     overlay: await snap(ov, 0.92), oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
   cO = cN = null;
   return out;
@@ -1022,7 +1097,8 @@ How to work:
 1. First study the superseded sheet in detail (what it shows, grids, dimensions, levels, notes), then compare the revised sheet with it.
 2. The overlay is the revised sheet in grey with changes painted on top: RED = added in the revision, GREEN = removed, PINK = moved (the same item in a new position). Dashed blue boxes R1, R2 and so on are change regions; each has a close-up image with the superseded sheet on the left and the revised sheet on the right.
 3. Treat the extracted text differences as ground truth for exact wording and numbers.
-4. Report every real change, one entry per distinct change, including changes the consultant has not clouded. Include title block and revision table updates.
+4. Report every real change on the drawing itself, one entry per distinct change, including changes the consultant has not clouded. This includes linework, dimensions, levels, tags, text and notes placed on the drawing.
+   EXCLUDE everything in the title block: revision table and revision descriptions, issue dates and stamps, issue purpose, drawing number and revision, consultant, client and project panels, logos, and any notes or "please note" blocks inside the title block. On the overlay the title block is shaded grey and labelled excluded; changes there have already been removed from the text differences. Never report them.
 5. Ignore rendering noise, a whole-sheet shift, or identical text that has only re-flowed. Do not invent changes you cannot see.
 6. description: one or two sentences stating exactly what changed, quoting the previous and revised values verbatim where there are any (for example: Office 01 width dimension changed from 3600 to 3900 as the internal wall moved east).
 7. location: grid reference, room or element, so a reader can find it (do not repeat the region id; it is recorded separately).
@@ -1098,7 +1174,7 @@ function callClaude(prompt, images, tier = "complex") {
 function pick(v, allowed, dflt) { return allowed.includes(v) ? v : dflt; }
 function normaliseReview(r, ownDiscipline) {
   r = r && typeof r === "object" ? r : {};
-  const changes = (Array.isArray(r.changes) ? r.changes : []).filter((c) => c && typeof c === "object").map((c) => {
+  const changes = (Array.isArray(r.changes) ? r.changes : []).filter((c) => c && typeof c === "object" && c.category !== "Title block / revision").map((c) => {
     const ch = {
       region: String(c.region || "").toUpperCase().replace(/[^R0-9]/g, ""), location: String(c.location || ""), category: pick(c.category, CATEGORIES, "Other"),
       change_type: pick(c.change_type === "Relocated" ? "Moved" : c.change_type, ["Added", "Removed", "Modified", "Moved"], "Modified"), description: String(c.description || ""),
