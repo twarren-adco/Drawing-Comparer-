@@ -265,7 +265,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
     <button class="btn ghost" id="b-err">Start again</button>
   </section>
 </main>
-<footer class="wrap">ADCO | AI-assisted review. Verify high significance changes against the drawings before acting on them.</footer>
+<footer class="wrap">ADCO | AI-assisted review. Verify high significance changes against the drawings before acting on them. | Drawing comparer version <span id="app-version"></span></footer>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
@@ -276,6 +276,7 @@ footer { color: var(--muted); font-size: 12px; padding-block: 20px 36px; }
 <script>
 "use strict";
 const LOGO_BLUE_B64 = "__LOGO_BLUE_B64__";
+const APP_VERSION = "__VERSION__";
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -289,6 +290,7 @@ const S = {
   project: {}, sample: null, imgLimit: 0, aiOn: false, aiNote: "", downloads: null, stop: false, report: null,
 };
 
+$("#app-version").textContent = APP_VERSION;
 // ------------------------------------------------------------------ capabilities
 (async () => {
   const note = $("#ai-note");
@@ -386,6 +388,7 @@ function log(msg) {
   const t = new Date().toLocaleTimeString("en-AU", { hour12: false });
   const el = $("#log"); el.textContent += `${t}  ${msg}\n`; el.scrollTop = el.scrollHeight;
 }
+function stage(msg) { const el = $("#p-stage"); if (el) el.textContent = S.stageLabel ? `${S.stageLabel}: ${msg}` : msg; }
 function progress(frac, stage) {
   $("#p-bar").style.width = `${Math.round(frac * 100)}%`;
   if (stage) $("#p-stage").textContent = stage;
@@ -1043,7 +1046,7 @@ function highlightPanels(L, R, clip, clipN, sc, cmp, moves) {
   }
   lc.putImageData(ld, 0, 0); rc.putImageData(rd, 0, 0);
 }
-async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2600, hl = null) {
+async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2600, hl = null, src = null, capToSrc = false) {
   const o = pageSize(oPage), n = pageSize(nPage);
   let x0 = r.x0 * o.W, y0 = r.y0 * o.H, x1 = r.x1 * o.W, y1 = r.y1 * o.H;
   const minSide = Math.max(o.W, o.H) * 0.06;
@@ -1056,8 +1059,15 @@ async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2
   const a = clipO.w / clipO.h, PAGE = 269 / 160;
   const sideScale = Math.min(PAGE / (2 * a), 1), stackScale = Math.min(PAGE / a, 0.5);
   const stacked = stackScale > sideScale;
-  const scale = Math.min(600 / 72, edge / Math.max(clipO.w, clipO.h));
-  const L = await renderPage(oPage, scale, clipO), R = await renderPage(nPage, scale, clipN);
+  let scale = Math.min(600 / 72, edge / Math.max(clipO.w, clipO.h));
+  let L, R;
+  if (src && (capToSrc || scale <= src.hs * 1.15)) {
+    scale = Math.min(scale, src.hs);
+    const cut = (img, clip) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(clip.w * scale)); c.height = Math.max(1, Math.round(clip.h * scale));
+      const x = c.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = "high";
+      x.drawImage(img, clip.x * src.hs, clip.y * src.hs, clip.w * src.hs, clip.h * src.hs, 0, 0, c.width, c.height); return c; };
+    L = cut(src.o, clipO); R = cut(src.n, clipN);
+  } else { L = await renderPage(oPage, scale, clipO); R = await renderPage(nPage, scale, clipN); }
   if (hl) highlightPanels(L, R, clipO, clipN, scale, hl.cmp, hl.moves);
   const gap = 28, bw = 5, hd = labels ? Math.max(34, Math.round(Math.max(L.width, L.height) / 28)) : 0, out = document.createElement("canvas");
   out.width = stacked ? Math.max(L.width, R.width) + bw * 2 : L.width + R.width + gap + bw * 4;
@@ -1315,30 +1325,39 @@ async function comparePages(oPage, nPage, maxRegions) {
   // Overlay at about twice the comparison resolution. The drawing's own anti-aliased linework is coloured (red added,
   // green removed, pink moved) rather than painting thickened masks, so text stays sharp. Rendered in bands to limit memory.
   const k = Math.min(2, 7200 / Math.max(W, H)), OW = Math.round(W * k), OH = Math.round(H * k), hs = scale * k;
+  if (!nRem && !nAdd && !tc.length) return { regions, tc, titleBlock: tb, identical: true };
+  stage("drawing both sheets at high resolution");
+  const hiO = await renderPage(oPage, hs), hiN = await renderPage(nPage, hs);
+  stage("colouring the changes");
   const ov = document.createElement("canvas"); ov.width = OW; ov.height = OH;
   const octx = ov.getContext("2d");
-  const addD = dilate(add, W, H, 1), remD = dilate(rem, W, H, 1), movD = dilate(movR, W, H, 1), movAD = dilate(movA, W, H, 1), cloudD = dilate(addCloud.mask, W, H, 1);
+  // One map of change flags (1 new cloud, 2 removed, 4 added, 8 moved), thickened by a pixel in a single pass.
+  const flags = new Uint8Array(W * H);
+  for (let i = 0; i < flags.length; i++) flags[i] = (addCloud.mask[i] ? 1 : 0) | (rem[i] ? 2 : 0) | (add[i] ? 4 : 0) | (movR[i] || movA[i] ? 8 : 0);
+  const fl = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) { const row = y * W; for (let x = 0; x < W; x++) { const i = row + x; fl[i] = flags[i] | (x > 0 ? flags[i - 1] : 0) | (x < W - 1 ? flags[i + 1] : 0); } }
+  for (let y = 0; y < H; y++) { const row = y * W; for (let x = 0; x < W; x++) { const i = row + x; flags[i] = fl[i] | (y > 0 ? fl[i - W] : 0) | (y < H - 1 ? fl[i + W] : 0); } }
   // Changed ink is painted in solid colour (anti-aliased edges kept), so thin lines read as strongly as thick ones.
   const tint = (c, t, px, j) => { t = Math.min(1, t * 4); px[j] = 255 - (255 - c[0]) * t; px[j + 1] = 255 - (255 - c[1]) * t; px[j + 2] = 255 - (255 - c[2]) * t; };
   const BH = Math.ceil(OH / 3);
   for (let y0 = 0; y0 < OH; y0 += BH) {
     const bh = Math.min(BH, OH - y0);
-    const A = await renderPage(oPage, hs, { x: 0, y: y0 / hs, w: OW / hs, h: bh / hs });
-    const B = await renderPage(nPage, hs, { x: -dx * k / hs, y: (y0 - dy * k) / hs, w: OW / hs, h: bh / hs });
-    const da = A.getContext("2d").getImageData(0, 0, OW, bh).data, db = B.getContext("2d").getImageData(0, 0, OW, bh).data;
-    const img = octx.createImageData(OW, bh), px = img.data, ci = new Uint8Array(OW * bh);
+    const band = (src, ox, oy) => { const c = document.createElement("canvas"); c.width = OW; c.height = bh; const x = c.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#fff"; x.fillRect(0, 0, OW, bh); x.drawImage(src, ox, oy); return c; };
+    const A = band(hiO, 0, -y0), B = band(hiN, dx * k, dy * k - y0);
+    const da = A.getContext("2d").getImageData(0, 0, OW, bh).data;
+    const img = B.getContext("2d").getImageData(0, 0, OW, bh), px = img.data, db = px, ci = new Uint8Array(OW * bh);
+    const colOf = new Int32Array(OW); for (let x = 0; x < OW; x++) colOf[x] = Math.min(W - 1, Math.floor(x / k));
     for (let yy = 0; yy < bh; yy++) {
       const my = Math.min(H - 1, Math.floor((y0 + yy) / k)) * W;
       for (let x = 0; x < OW; x++) {
-        const j = (yy * OW + x) * 4, mi = my + Math.min(W - 1, Math.floor(x / k));
+        const mi = my + colOf[x], fg = flags[mi];
+        if (!fg) continue;
+        const j = (yy * OW + x) * 4, q = j >> 2;
         const lo = (da[j] * 299 + da[j + 1] * 587 + da[j + 2] * 114) / 1000, ln = (db[j] * 299 + db[j + 1] * 587 + db[j + 2] * 114) / 1000;
-        const q = j >> 2;
-        if ((movD[mi] || movAD[mi]) && Math.min(lo, ln) < 235) { tint(COL.move, (255 - Math.min(lo, ln)) / 255, px, j); if (Math.min(lo, ln) < 170) ci[q] = 3; }
-        else if (addD[mi] && ln < 235) { tint(COL.add, (255 - ln) / 255, px, j); if (ln < 170) ci[q] = 1; }
-        else if (remD[mi] && lo < 235) { tint(COL.rem, (255 - lo) / 255, px, j); if (lo < 170) ci[q] = 2; }
-        else if (cloudD[mi] && ln < 235) tint(COL.cloud, (255 - ln) / 255, px, j);
-        else { px[j] = db[j]; px[j + 1] = db[j + 1]; px[j + 2] = db[j + 2]; }
-        px[j + 3] = 255;
+        if ((fg & 8) && Math.min(lo, ln) < 235) { tint(COL.move, (255 - Math.min(lo, ln)) / 255, px, j); if (Math.min(lo, ln) < 170) ci[q] = 3; }
+        else if ((fg & 4) && ln < 235) { tint(COL.add, (255 - ln) / 255, px, j); if (ln < 170) ci[q] = 1; }
+        else if ((fg & 2) && lo < 235) { tint(COL.rem, (255 - lo) / 255, px, j); if (lo < 170) ci[q] = 2; }
+        else if ((fg & 1) && ln < 235) tint(COL.cloud, (255 - ln) / 255, px, j);
       }
     }
     // Embolden changed linework by one pixel so it stands out at any zoom.
@@ -1367,7 +1386,7 @@ async function comparePages(oPage, nPage, maxRegions) {
   const cell = Math.max(6, Math.round(W / 450)), gw = Math.ceil(W / cell), gh = Math.ceil(H / cell), grid = new Uint16Array(gw * gh);
   for (let y = 0; y < H; y++) { const row = y * W, gy = Math.floor(y / cell) * gw; for (let x = 0; x < W; x++) if (rem[row + x] || add[row + x]) grid[gy + Math.floor(x / cell)]++; }
   const runsOf = (mk) => { const r = []; for (let y = 0; y < H; y++) { const row = y * W; let x = 0; while (x < W) { if (mk[row + x]) { const s0 = x; while (x < W && mk[row + x]) x++; r.push(y, s0, x); } else x++; } } return Int32Array.from(r); };
-  const out = { regions, tc, titleBlock: tb, scale, oW: o.W, oH: o.H, nW: n.W, nH: n.H, dW: W, dH: H, ignoreRects, cloudRem: runsOf(remCloud.mask), cloudAdd: runsOf(addCloud.mask), moveRem: runsOf(movR), moveAdd: runsOf(movA), shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
+  const out = { hiCanvas: { o: hiO, n: hiN, hs }, regions, tc, titleBlock: tb, scale, oW: o.W, oH: o.H, nW: n.W, nH: n.H, dW: W, dH: H, ignoreRects, cloudRem: runsOf(remCloud.mask), cloudAdd: runsOf(addCloud.mask), moveRem: runsOf(movR), moveAdd: runsOf(movA), shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
     grid: { a: grid, gw, gh, cw: cell / W, ch: cell / H }, overlayBase,
     oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
   cO = cN = null;
@@ -1531,15 +1550,19 @@ async function finaliseSheet(res) {
   drawLegend(ctx, c.width);
   res.overlay = await snap(c, 0.92);
   const oPage = await getPage(res.oKey), nPage = await getPage(res.nKey);
+  let src = null;
+  if (cmp.hi?.o?.blob && cmp.hi?.n?.blob) { try { src = { o: await createImageBitmap(cmp.hi.o.blob), n: await createImageBitmap(cmp.hi.n.blob), hs: cmp.hi.hs }; } catch (e) { src = null; } }
   const labels = [`SUPERSEDED  ${res.old_no && res.old_no !== res.drawing_no ? res.old_no + "  " : ""}REV ${res.old_rev || "?"}`, `REVISED  REV ${res.new_rev || "?"}`];
   res.full = await snap(await regionComposite(oPage, nPage, { x0: 0, y0: 0, x1: 1, y1: 1 }, cmp.shiftPt, labels, 3200,
-    { cmp, moves: null }), 0.92);
+    { cmp, moves: null }, src), 0.92);
   res.crops = [];
   for (const g of groups) {
     const moved = g.idx.some((i) => res.review.changes[i].change_type === "Moved");
-    const comp = await regionComposite(oPage, nPage, g.box, cmp.shiftPt, labels, 2600, { cmp, moves: moved ? { regions: [{ x0: 0, y0: 0, x1: 1, y1: 1 }] } : null });
+    $("#p-stage").textContent = `${res.drawing_no}: close-up ${res.crops.length + 1} of ${groups.length}`;
+    const comp = await regionComposite(oPage, nPage, g.box, cmp.shiftPt, labels, 2600, { cmp, moves: moved ? { regions: [{ x0: 0, y0: 0, x1: 1, y1: 1 }] } : null }, src);
     res.crops.push({ id: g.label, idx: g.idx, ...(await snap(comp, 0.95)) });
   }
+  if (src) { src.o.close?.(); src.n.close?.(); }
 }
 // Repaint regions that only held cloud or tag changes in plain grey, so the overlay shows real changes only.
 async function repaintRegions(ctx, W, H, res, ids) {
@@ -1654,9 +1677,10 @@ function callClaude(prompt, images, tier = "complex") {
       throw e;
     }
   };
-  const p = S.aiChain.then(run);
-  S.aiChain = p.catch(() => {});
-  return p;
+  return new Promise((resolve, reject) => {
+    const go = async () => { S.aiActive = (S.aiActive || 0) + 1; try { resolve(await run()); } catch (e) { reject(e); } finally { S.aiActive--; const nx = (S.aiQueue ||= []).shift(); if (nx) nx(); } };
+    if ((S.aiActive || 0) < 2) go(); else (S.aiQueue ||= []).push(go);
+  });
 }
 function pick(v, allowed, dflt) { return allowed.includes(v) ? v : dflt; }
 function normaliseReview(r, ownDiscipline) {
@@ -1717,8 +1741,9 @@ $("#b-run").addEventListener("click", runComparison);
 async function runComparison() {
   setStep(3); S.stop = false; $("#b-stop").hidden = false;
   $("#p-title").textContent = "Comparing drawings";
-  log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? " with Claude review" : " (text and linework only)"}.`);
-  S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiChain = Promise.resolve();
+  log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? ` with Claude review (${thorough() ? "Thorough" : "Standard"})` : " (text and linework only)"}. Drawing comparer version ${APP_VERSION}.`);
+  S.madeWith = APP_VERSION;
+  S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiActive = 0; S.aiQueue = [];
   const maxRegions = 40, closeups = S.aiOn ? Math.max(2, Math.min(thorough() ? 10 : 4, S.imgLimit - 3)) : 10;
   const pending = [];
   let done = 0;
@@ -1730,6 +1755,7 @@ async function runComparison() {
       discipline: ref.discipline || "Other", consultant: S.consultants?.[ref.discipline] || ref.consultant || "", basis: pair.basis, old_no: o?.drawing_no || "", old_title: o?.title || "", oKey: o?.key || null, nKey: n?.key || null, aiCrops: [], full: null };
     S.results.push(res);
     progress(done / S.pairs.length, `Comparing ${ref.drawing_no || "sheet"} (${done + 1} of ${S.pairs.length})`);
+    S.stageLabel = `${ref.drawing_no || "Sheet"} (${S.results.length} of ${S.pairs.length})`;
     try {
       if (o && !n) { res.status = "Withdrawn"; log(`${res.drawing_no}: withdrawn.`); finish(); continue; }
       if (n && !o) {
@@ -1746,7 +1772,8 @@ async function runComparison() {
           res.overlay = cmp.overlay; res.regions = cmp.regions; res.cmp = cmp;
           // Close-ups for the largest changes (also what Claude sees), in reading order.
           const top = new Set([...cmp.regions].sort((x, y) => (y.removed_px + y.added_px) - (x.removed_px + x.added_px)).slice(0, closeups).map((r) => r.id));
-          for (const r of cmp.regions) if (top.has(r.id)) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt, null, 1600); res.aiCrops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
+          for (const r of cmp.regions) if (top.has(r.id)) { const c = await regionComposite(oPage, nPage, r, cmp.shiftPt, null, 1600, null, cmp.hiCanvas, true); res.aiCrops.push({ id: r.id, ...(await snap(c, 0.9)) }); }
+          delete cmp.hiCanvas;
           const fallback = () => { res.review = rulesReview(cmp.tc, cmp.regions); };
           const finalise = async () => { try { await finaliseSheet(res); } catch (e) { console.error(e); log(`${res.drawing_no}: could not build the close-ups (${e?.message || e}).`); } };
           const done1 = () => { res.status = res.review.changes.length ? "Revised" : "Unchanged"; log(`${res.drawing_no}: ${res.status}${res.status === "Revised" ? `, ${res.review.changes.length} change(s)` : ""}.`); finish(); };
@@ -1757,7 +1784,7 @@ async function runComparison() {
         }
       }
     } catch (e) { console.error(e); res.status = "Error"; res.error = e?.message || String(e); log(`${res.drawing_no}: error, ${res.error}`); finish(); }
-    while (pending.length >= 2) await Promise.race(pending.map((p, i) => p.then(() => i))).then((i) => pending.splice(i, 1));
+    while (pending.length >= 4) await Promise.race(pending.map((p, i) => p.then(() => i))).then((i) => pending.splice(i, 1));
   }
   await Promise.all(pending);
   $("#b-stop").hidden = true;
@@ -1798,10 +1825,25 @@ async function saveSession() {
   if (!S.results.length) return;
   try {
     const sheets = {}; for (const pk of ["old", "new"]) sheets[pk] = S.sheets[pk].map(({ thumb, ...rest }) => rest);
-    const results = S.results.map(({ cmp, ...r }) => ({ ...r, crops: r.crops.map(({ url, ...c }) => c), cmp: cmp ? { ...cmp } : null }));
-    await Store.put({ savedAt: Date.now(), project: S.project, consultants: S.consultants || {}, aiUsed: S.aiUsed,
+    const results = S.results.map(({ cmp, ...r }) => ({ ...r, crops: r.crops.map(({ url, ...c }) => c), cmp: cmp ? (({ hi, hiCanvas, ...rest }) => rest)(cmp) : null }));
+    await Store.put({ savedAt: Date.now(), version: S.madeWith || APP_VERSION, project: S.project, consultants: S.consultants || {}, aiUsed: S.aiUsed,
       files: Object.entries(S.docFiles || {}).map(([docId, f]) => ({ docId, name: f.name, blob: f })), sheets, pairs: S.pairs, results });
   } catch (e) { console.error(e); log("This comparison could not be saved in the browser (storage may be full). It stays open until you leave the page."); }
+}
+// Apply a tidied change list to a saved sheet without rebuilding its images: close-ups are re-pointed to the new
+// change numbers and only the overlay's numbered boxes are redrawn.
+async function retidy(r, tidy) {
+  const old = r.review.changes, pos = new Map(tidy.map((c, j) => [c, j]));
+  r.review.changes = tidy;
+  r.crops = r.crops.map((c) => ({ ...c, idx: (c.idx || []).map((i) => pos.get(old[i])).filter((v) => v !== undefined) })).filter((c) => c.idx.length);
+  for (const c of r.crops) { c.id = c.idx.map((i) => String(i + 1).padStart(2, "0")).join(", "); delete c.url; }
+  if (r.cmp?.overlayBase?.blob) {
+    const bmp = await createImageBitmap(r.cmp.overlayBase.blob), cv = document.createElement("canvas"); cv.width = bmp.width; cv.height = bmp.height;
+    const ctx = cv.getContext("2d"); ctx.drawImage(bmp, 0, 0);
+    drawBoxes(ctx, cv.width, cv.height, changeGroups(tidy).map((g) => ({ ...g.box, label: g.label })));
+    drawLegend(ctx, cv.width);
+    r.overlay = await snap(cv, 0.92);
+  }
 }
 async function restoreSession(sv) {
   setStep(3); $("#p-title").textContent = "Opening saved comparison"; $("#log").textContent = "";
@@ -1816,7 +1858,8 @@ async function restoreSession(sv) {
     S.pairs = sv.pairs; S.results = sv.results; S.project = sv.project || {}; S.consultants = sv.consultants || {}; S.aiUsed = sv.aiUsed; S.pdf = S.word = null;
     for (const [k, v] of Object.entries(S.project)) { const el = $(`#f-${k}`); if (el) el.value = v; }
     renderFiles("old"); renderFiles("new");
-    log(`Opened the comparison saved ${new Date(sv.savedAt).toLocaleString("en-AU")}.`);
+    S.madeWith = sv.version || "earlier version";
+    log(`Opened the comparison saved ${new Date(sv.savedAt).toLocaleString("en-AU")} (made with version ${S.madeWith}; this page is version ${APP_VERSION}).`);
     let fixed = 0;
     for (const r of S.results) {
       if (!r.review?.changes?.length || !r.cmp) continue;
@@ -1824,7 +1867,7 @@ async function restoreSession(sv) {
       const n0 = r.review.changes.length, tidy = tidyChanges(r.review.changes);
       if (tidy.length === n0) continue;
       $("#p-stage").textContent = `Removing duplicate changes from ${r.drawing_no}…`;
-      r.review.changes = tidy; await finaliseSheet(r);
+      await retidy(r, tidy);
       r.review.overall_significance = overallOf(r.review.changes); fixed++;
     }
     if (fixed) { log(`Removed duplicate changes from ${fixed} sheet(s).`); S.pdf = S.word = null; saveSoon(); }
@@ -2100,6 +2143,7 @@ async function buildPdf() {
     doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(...CHAR);
     doc.text(pdfText(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${todayAU()} | Uncontrolled when printed`), M.l, PH - 7);
     doc.text(`Page ${i} of ${total}`, PW - M.r, PH - 7, { align: "right" });
+    doc.setFontSize(6); doc.text(pdfText(`Drawing comparer version ${S.madeWith || APP_VERSION}`), PW / 2, PH - 7, { align: "center" });
   }
   doc.setProperties({ title: `${REPORT_TITLE}${P.project_name ? " - " + pdfText(P.project_name) : ""}`, author: "ADCO", creator: "ADCO Drawing Comparer" });
   return { blob: doc.output("blob"), name: reportName("pdf") };
@@ -2165,7 +2209,7 @@ async function buildWord() {
     run(REPORT_TITLE, { size: 16, color: CHAR }), ...(P.project_name || P.project_number ? [run(`  |  ${[P.project_name, P.project_number].filter(Boolean).join(" ")}`, { size: 16, bold: true, color: BLUE })] : []),
     new TextRun({ text: "\t" }), new ImageRun({ data: b64ToBytes(LOGO_BLUE_B64), transformation: { width: Math.round(1.1 * CM * 572 / 694), height: Math.round(1.1 * CM) } })] })] });
   const footer = new Footer({ children: [new Paragraph({ tabStops: [{ type: TabStopType.RIGHT, position: twip(usableCm) }], children: [
-    run(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${todayAU()} | Uncontrolled when printed`, { size: 16, color: CHAR }),
+    run(`ADCO${P.report_ref ? " | " + P.report_ref : ""}${P.prepared_by ? " | Prepared by " + P.prepared_by : ""} | ${todayAU()} | Uncontrolled when printed | Drawing comparer version ${S.madeWith || APP_VERSION}`, { size: 16, color: CHAR }),
     new TextRun({ children: ["\tPage ", PageNumber.CURRENT, " of ", PageNumber.TOTAL_PAGES], font: "Arial", size: 16, color: CHAR })] })] });
   const hs = (id, name, size, color, before) => ({ id, name, basedOn: "Normal", next: "Normal", quickFormat: true, run: { font: "Arial", size, bold: true, color }, paragraph: { spacing: { before, after: 120 }, keepNext: true } });
   const doc = new Document({ creator: "ADCO", title: REPORT_TITLE,
