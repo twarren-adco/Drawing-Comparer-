@@ -1830,8 +1830,10 @@ async function reviewWithClaude(meta, cmp, crops) {
   if (regs.length <= 8) parts.push(regs);
   else for (let i = 0; i < regs.length; i += size) parts.push(regs.slice(i, i + size));
   const all = { changes: [], clarifications: [] };
+  // All parts are sent at once (the call queue limits how many run together); answers are combined in part order.
+  const answers = await Promise.all(parts.map((part, k) => reviewPart(meta, cmp, crops, part, k === 0, parts.length > 1, 0)));
   for (const [k, part] of parts.entries()) {
-    const r = await reviewPart(meta, cmp, crops, part, k === 0, parts.length > 1, 0);
+    const r = answers[k];
     // Keep only what this part was asked about: changes in its regions (by id, or by location when no id is given).
     const ids = new Set(part.map((x) => x.id));
     const mine = (c) => { const id = String(c?.region || "").toUpperCase().replace(/[^R0-9]/g, "");
@@ -1860,8 +1862,7 @@ async function reviewPart(meta, cmp, crops, regs, first, partial, depth) {
     if (e?.code === "invalid_json" && regs.length > 1 && depth < 3) {
       log(`${meta.drawing_no}: Claude's answer was too long; reviewing that part in two halves.`);
       const h = Math.ceil(regs.length / 2);
-      const x = await reviewPart(meta, cmp, crops, regs.slice(0, h), first, true, depth + 1);
-      const y = await reviewPart(meta, cmp, crops, regs.slice(h), false, true, depth + 1);
+      const [x, y] = await Promise.all([reviewPart(meta, cmp, crops, regs.slice(0, h), first, true, depth + 1), reviewPart(meta, cmp, crops, regs.slice(h), false, true, depth + 1)]);
       return { changes: [...(x.changes || []), ...(y.changes || [])], clarifications: [...(x.clarifications || []), ...(y.clarifications || [])] };
     }
     throw e;
@@ -1914,6 +1915,7 @@ function callClaude(prompt, images, tier = "complex") {
     catch (e) {
       if (e?.code === "rate_limited" && e?.reason === "usage_limit") { S.usageHit = true; throw { code: "usage_limit" }; }
       if (e?.code === "rate_limited") {
+        if ((S.aiLimit || 4) > 2) { S.aiLimit = (S.aiLimit || 4) - 1; log(`Claude is busy; running ${S.aiLimit} reviews at a time from now on.`); }
         log("Claude is busy; waiting 60 seconds before one retry.");
         await sleep(60000);
         try { return await S.sample.json(prompt, { images, modelTier: tier }); }
@@ -1924,7 +1926,7 @@ function callClaude(prompt, images, tier = "complex") {
   };
   return new Promise((resolve, reject) => {
     const go = async () => { S.aiActive = (S.aiActive || 0) + 1; try { resolve(await run()); } catch (e) { reject(e); } finally { S.aiActive--; const nx = (S.aiQueue ||= []).shift(); if (nx) nx(); } };
-    if ((S.aiActive || 0) < 2) go(); else (S.aiQueue ||= []).push(go);
+    if ((S.aiActive || 0) < (S.aiLimit || 4)) go(); else (S.aiQueue ||= []).push(go);
   });
 }
 function pick(v, allowed, dflt) { return allowed.includes(v) ? v : dflt; }
@@ -1988,7 +1990,7 @@ async function runComparison() {
   $("#p-title").textContent = "Comparing drawings";
   log(`Comparing ${S.pairs.length} sheet(s)${S.aiOn ? ` with Claude review (${thorough() ? "Thorough" : "Standard"})` : " (text and linework only)"}. Drawing comparer version ${APP_VERSION}.`);
   S.madeWith = APP_VERSION;
-  S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiActive = 0; S.aiQueue = [];
+  S.results = []; S.aiUsed = false; S.usageLogged = false; S.pdf = null; S.word = null; S.usageHit = false; S.aiActive = 0; S.aiQueue = []; S.aiLimit = 4;
   const maxRegions = 40, closeups = S.aiOn ? Math.max(2, Math.min(thorough() ? 10 : 4, S.imgLimit - 3)) : 10;
   const pending = [];
   let done = 0;
