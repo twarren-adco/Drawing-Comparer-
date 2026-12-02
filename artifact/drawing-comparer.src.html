@@ -1017,10 +1017,17 @@ function highlightPanels(L, R, clip, clipN, sc, cmp, moves) {
   const fillRect = (mk, x0, y0, x1, y1) => { x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1)); for (let y = y0; y < y1; y++) if (x1 > x0) mk.fill(1, y * w + x0, y * w + x1); };
   for (const t of cmp.titleBlock || []) fillRect(skip, toX(t.x0), toY(t.y0), toX(t.x1), toY(t.y1));
   for (const t of cmp.ignoreRects || []) fillRect(skip, toX(t[0]) - tol, toY(t[1]) - tol, toX(t[2]) + tol, toY(t[3]) + tol);
-  const runs = (rr, mk) => { if (!rr || !cmp.dW) return; const k = cmp.oW / cmp.dW;
-    for (let i = 0; i < rr.length; i += 3) { const y = toY(rr[i] / cmp.dH); if (y < -tol || y > h + tol) continue; fillRect(mk, toX(rr[i + 1] / cmp.dW) - tol, y - tol, toX(rr[i + 2] / cmp.dW) + tol, y + tol + sc * k); } };
+  const runs = (rr, mk, pad = tol) => { if (!rr || !cmp.dW) return; const k = cmp.oW / cmp.dW;
+    for (let i = 0; i < rr.length; i += 3) { const y = toY(rr[i] / cmp.dH); if (y < -pad || y > h + pad) continue; fillRect(mk, toX(rr[i + 1] / cmp.dW) - pad, y - pad, toX(rr[i + 2] / cmp.dW) + pad, y + pad + sc * k); } };
   runs(cmp.cloudRem, skip); runs(cmp.cloudAdd, pale);
-  for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (ia[i] && !db[i]) rem[i] = 1; if (ib[i] && !da[i] && !pale[i]) add[i] = 1; }
+  if (cmp.remRuns && cmp.addRuns) {
+    // Same result as the overlay: the main comparison's change map, applied to this image's ink.
+    const mr = new Uint8Array(w * h), ma = new Uint8Array(w * h), px1 = Math.max(1, Math.round(sc / (cmp.scale || sc)) + 1);
+    runs(cmp.remRuns, mr, px1); runs(cmp.addRuns, ma, px1);
+    for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (ia[i] && mr[i]) rem[i] = 1; if (ib[i] && ma[i] && !pale[i]) add[i] = 1; }
+  } else {
+    for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (ia[i] && !db[i]) rem[i] = 1; if (ib[i] && !da[i] && !pale[i]) add[i] = 1; }
+  }
   // Pink only where a move was established (a change classed as moved, or a move found by the main comparison).
   // Moves come from the main comparison of the whole sheet, so a moved item is pink even when only one end of the
   // move is inside this image.
@@ -1057,7 +1064,9 @@ async function regionComposite(oPage, nPage, r, shiftPt, labels = null, edge = 2
   x0 = Math.min(Math.max(0, cx - w / 2), Math.max(0, o.W - w)); y0 = Math.min(Math.max(0, cy - h / 2), Math.max(0, o.H - h));
   const clipO = { x: x0, y: y0, w: Math.min(w, o.W), h: Math.min(h, o.H) };
   const sx = n.W / o.W, sy = n.H / o.H;
-  const clipN = { x: clipO.x * sx - shiftPt[1], y: clipO.y * sy - shiftPt[0], w: clipO.w * sx, h: clipO.h * sy };
+  let res0 = [0, 0];
+  if (hl?.cmp?.tiles && hl.cmp.scale) { const t = tileShiftAt(hl.cmp.tiles, (clipO.x + clipO.w / 2) * hl.cmp.scale, (clipO.y + clipO.h / 2) * hl.cmp.scale); res0 = [t[0] / hl.cmp.scale, t[1] / hl.cmp.scale]; }
+  const clipN = { x: clipO.x * sx - shiftPt[1] - res0[1], y: clipO.y * sy - shiftPt[0] - res0[0], w: clipO.w * sx, h: clipO.h * sy };
   const a = clipO.w / clipO.h, PAGE = 269 / 160;
   const sideScale = Math.min(PAGE / (2 * a), 1), stackScale = Math.min(PAGE / a, 0.5);
   const stacked = stackScale > sideScale;
@@ -1283,6 +1292,61 @@ function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = [], keep = nu
   }
   return { mask: out, boxes };
 }
+// Local alignment: after the whole-sheet shift, each tile of the revised sheet is nudged (a few pixels at most) onto the
+// superseded sheet, so a re-export that is very slightly scaled still lines up everywhere.
+function alignTiles(a, b, W, H, TX = 6, TY = 4, R = 3) {
+  const tw = Math.ceil(W / TX), th = Math.ceil(H / TY), out = new Uint8Array(W * H).fill(255), shifts = [];
+  for (let ty = 0; ty < TY; ty++) for (let tx = 0; tx < TX; tx++) {
+    const x0 = tx * tw, y0 = ty * th, x1 = Math.min(W, x0 + tw), y1 = Math.min(H, y0 + th);
+    const score = (dy, dx) => { let sc = 0; for (let y = y0 + R; y < y1 - R; y += 3) { const row = y * W, rb = (y - dy) * W - dx; for (let x = x0 + R; x < x1 - R; x += 3) if (a[row + x] < 200 && b[rb + x] < 200) sc++; } return sc; };
+    const base = score(0, 0); let best = { s: base, dy: 0, dx: 0 };
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { if (!dy && !dx) continue; const sc = score(dy, dx); if (sc > best.s) best = { s: sc, dy, dx }; }
+    if (best.s < base * 1.03 + 5) best = { dy: 0, dx: 0 };
+    shifts.push([best.dy, best.dx]);
+    for (let y = y0; y < y1; y++) { const sy = y - best.dy; if (sy < 0 || sy >= H) continue; for (let x = x0; x < x1; x++) { const sx = x - best.dx; if (sx >= 0 && sx < W) out[y * W + x] = b[sy * W + sx]; } }
+  }
+  return { b: out, tiles: { TX, TY, tw, th, shifts } };
+}
+function tileShiftAt(tiles, px, py) {
+  if (!tiles) return [0, 0];
+  const tx = Math.min(tiles.TX - 1, Math.max(0, Math.floor(px / tiles.tw))), ty = Math.min(tiles.TY - 1, Math.max(0, Math.floor(py / tiles.th)));
+  return tiles.shifts[ty * tiles.TX + tx];
+}
+// Object-level cleaning of a change mask against the sheet's ink: a small item (fixture, symbol, door swing) that has
+// changed substantially is coloured as a whole; slivers and specks from a near-perfect overlap are dropped.
+function cleanByObjects(ink, mask, W, H, maxObj) {
+  const lab = new Int32Array(W * H), stack = new Int32Array(1 << 20), list = [];
+  let id = 0;
+  for (let s0 = 0; s0 < ink.length; s0++) {
+    if (!ink[s0] || lab[s0]) continue;
+    id++; let sp = 0; stack[sp++] = s0; lab[s0] = id; list.length = 0;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0, changed = 0, big = false;
+    while (sp) {
+      const p = stack[--sp], py = (p / W) | 0, px = p - py * W;
+      list.push(p); if (mask[p]) changed++;
+      if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+      if (x1 - x0 > maxObj || y1 - y0 > maxObj) big = true;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const qy = py + dy, qx = px + dx; if (qy < 0 || qx < 0 || qy >= H || qx >= W) continue;
+        const q = qy * W + qx; if (ink[q] && !lab[q]) { lab[q] = id; if (sp < stack.length) stack[sp++] = q; }
+      }
+    }
+    if (big || !changed) continue;
+    const frac = changed / list.length;
+    if (frac >= 0.3) for (const p of list) mask[p] = 1;
+    else if (changed < 25) for (const p of list) mask[p] = 0;
+  }
+}
+function dropSpecks(mask, W, H, minPx) {
+  const seen = new Uint8Array(W * H), stack = new Int32Array(1 << 18), list = [];
+  for (let s0 = 0; s0 < mask.length; s0++) {
+    if (!mask[s0] || seen[s0]) continue;
+    let sp = 0; stack[sp++] = s0; seen[s0] = 1; list.length = 0;
+    while (sp) { const p = stack[--sp], py = (p / W) | 0, px = p - py * W; list.push(p);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const qy = py + dy, qx = px + dx; if (qy < 0 || qx < 0 || qy >= H || qx >= W) continue; const q = qy * W + qx; if (mask[q] && !seen[q]) { seen[q] = 1; if (sp < stack.length) stack[sp++] = q; } } }
+    if (list.length < minPx) for (const p of list) mask[p] = 0;
+  }
+}
 async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   const o = pageSize(oPage), n = pageSize(nPage);
   const scale = Math.min(170 / 72, 5200 / Math.max(o.W, o.H));
@@ -1292,10 +1356,12 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   await tick();
   const [dy, dx] = estimateShift(a, b, W, H);
   b = shiftGray(b, W, H, dy, dx);
+  stage("lining up each part of the sheet");
+  const aligned = alignTiles(a, b, W, H); b = aligned.b; const tiles = aligned.tiles;
   await tick();
   const inkA = new Uint8Array(W * H), inkB = new Uint8Array(W * H);
   for (let i = 0; i < inkA.length; i++) { inkA[i] = a[i] < 200 ? 1 : 0; inkB[i] = b[i] < 200 ? 1 : 0; }
-  const tol = Math.max(1, Math.round(scale * 72 / 75));
+  const tol = Math.max(2, Math.round(scale * 72 / 50));
   let dA = dilate(inkA, W, H, tol), dB = dilate(inkB, W, H, tol);
   const rem = new Uint8Array(W * H), add = new Uint8Array(W * H);
   // Leave the title block (revision table, issue dates, consultant panels, drawing number) out of the comparison.
@@ -1326,6 +1392,24 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   let nRem = 0, nAdd = 0;
   for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
   dA = dB = null;
+  stage("cleaning up the change map");
+  // Text that reads the same and sits in the same place on both sheets is unchanged: clear it from the change masks.
+  { const byStr = new Map(); for (const l of nLines) (byStr.get(l.str) || byStr.set(l.str, []).get(l.str)).push(l);
+    const clear = (mk, bx, ox, oy) => { const x0 = Math.max(0, Math.floor(bx[0] * W + ox) - 2), y0 = Math.max(0, Math.floor(bx[1] * H + oy) - 2), x1 = Math.min(W, Math.ceil(bx[2] * W + ox) + 2), y1 = Math.min(H, Math.ceil(bx[3] * H + oy) + 2);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (mk[i]) { mk[i] = 0; if (mk === rem) nRem--; else nAdd--; } } };
+    for (const l of oLines) {
+      const c = byStr.get(l.str); if (!c) continue;
+      const cx = (l.x0 + l.x1) / 2 / o.W, cy = (l.y0 + l.y1) / 2 / o.H;
+      const m = c.find((q) => Math.hypot((q.x0 + q.x1) / 2 / n.W - cx, (q.y0 + q.y1) / 2 / n.H - cy) < 0.004);
+      if (!m) continue;
+      clear(rem, [l.x0 / o.W, l.y0 / o.H, l.x1 / o.W, l.y1 / o.H], 0, 0);
+      clear(add, [m.x0 / n.W, m.y0 / n.H, m.x1 / n.W, m.y1 / n.H], dx, dy);
+    } }
+  const maxObj = Math.round(Math.max(W, H) * 0.03);
+  cleanByObjects(inkA, rem, W, H, maxObj); cleanByObjects(inkB, add, W, H, maxObj);
+  dropSpecks(rem, W, H, 12); dropSpecks(add, W, H, 12);
+  for (let i = 0; i < rem.length; i++) if (skip[i]) { rem[i] = 0; add[i] = 0; }
+  nRem = 0; nAdd = 0; for (let i = 0; i < rem.length; i++) { nRem += rem[i]; nAdd += add[i]; }
   await tick();
   // Revision clouds: removed ones (and their tags and notes) are ignored; new ones are markers, drawn pale, never changes.
   const tagNear = (lines, LW, LH) => (bx) => lines.some((l) => /^([A-Z]?\d{1,2}|[A-Z])$/.test(l.str.trim()) && within({ x: (l.x0 + l.x1) / 2 / LW, y: (l.y0 + l.y1) / 2 / LH }, bx, 0.04));
@@ -1368,11 +1452,21 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
     // Text changed in place: the wording itself is the evidence (one digit can change with almost all ink overlapping).
     // Words that were only regrouped have already been trimmed, so identical wording means no change.
     if (c.type === "modified") return c.previous.replace(/\s+/g, " ").trim() !== c.revised.replace(/\s+/g, " ").trim();
-    if (c.type === "relocated") return inkShare(c.from, rem, inkA, 0, 0) >= 0.3 && inkShare(c.to, add, inkB, dx, dy) >= 0.3;
+    // Moved text: the text positions are the evidence (a short move leaves most letters overlapping); a little ink must change.
+    if (c.type === "relocated") return inkShare(c.from, rem, inkA, 0, 0) >= 0.05 || inkShare(c.to, add, inkB, dx, dy) >= 0.05;
     return true;
   });
   tc.length = 0; tc.push(...confirmed);
   if (before > tc.length) log(`Set aside ${before - tc.length} text difference(s) that are not changes on the drawing (same text, same place, grouped differently in the PDF).`);
+  // Changed text is coloured as a whole item: old wording green (removed), new wording red (added).
+  { const paintText = (bx, mk, ink, ox, oy) => { if (!bx) return; const x0 = Math.max(0, Math.floor(bx[0] * W + ox) - 1), y0 = Math.max(0, Math.floor(bx[1] * H + oy) - 1), x1 = Math.min(W, Math.ceil(bx[2] * W + ox) + 1), y1 = Math.min(H, Math.ceil(bx[3] * H + oy) + 1);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = y * W + x; if (ink[i] && !skip[i]) mk[i] = 1; } };
+    for (const c of tc) {
+      if (c.type === "removed") paintText(c.boxes[0], rem, inkA, 0, 0);
+      else if (c.type === "added") paintText(c.boxes[0], add, inkB, dx, dy);
+      else if (c.type === "modified") { paintText(c.boxes[0], rem, inkA, 0, 0); paintText(c.boxes[1], add, inkB, dx, dy); }
+      else if (c.type === "relocated") { paintText(c.from, rem, inkA, 0, 0); paintText(c.to, add, inkB, dx, dy); }
+    } }
   const regions = findRegions(rem, add, W, H, 40);
   // Every text change on the drawing gets a region, even when it is too small to show up in the linework.
   for (const c of tc) {
@@ -1408,7 +1502,16 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   for (let y0 = 0; y0 < OH; y0 += BH) {
     const bh = Math.min(BH, OH - y0);
     const band = (src, ox, oy) => { const c = document.createElement("canvas"); c.width = OW; c.height = bh; const x = c.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#fff"; x.fillRect(0, 0, OW, bh); x.drawImage(src, ox, oy); return c; };
-    const A = band(hiO, 0, -y0), B = band(hiN, dx * k, dy * k - y0);
+    const A = band(hiO, 0, -y0);
+    const B = document.createElement("canvas"); B.width = OW; B.height = bh;
+    { const x = B.getContext("2d", { willReadFrequently: true }); x.fillStyle = "#fff"; x.fillRect(0, 0, OW, bh);
+      for (let ty = 0; ty < tiles.TY; ty++) for (let tx = 0; tx < tiles.TX; tx++) {
+        const [tdy, tdx] = tiles.shifts[ty * tiles.TX + tx];
+        const dx0 = tx * tiles.tw * k, dy0 = ty * tiles.th * k - y0, tw = tiles.tw * k, th = tiles.th * k;
+        if (dy0 + th < 0 || dy0 > bh) continue;
+        const ox = (dx + tdx) * k, oy = (dy + tdy) * k;
+        x.save(); x.beginPath(); x.rect(dx0, dy0, tw, th); x.clip(); x.drawImage(hiN, ox, oy - y0); x.restore();
+      } }
     const da = A.getContext("2d").getImageData(0, 0, OW, bh).data;
     const img = B.getContext("2d").getImageData(0, 0, OW, bh), px = img.data, db = px, ci = new Uint8Array(OW * bh);
     const colOf = new Int32Array(OW); for (let x = 0; x < OW; x++) colOf[x] = Math.min(W - 1, Math.floor(x / k));
@@ -1453,7 +1556,7 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   const cell = Math.max(6, Math.round(W / 450)), gw = Math.ceil(W / cell), gh = Math.ceil(H / cell), grid = new Uint16Array(gw * gh);
   for (let y = 0; y < H; y++) { const row = y * W, gy = Math.floor(y / cell) * gw; for (let x = 0; x < W; x++) if (rem[row + x] || add[row + x]) grid[gy + Math.floor(x / cell)]++; }
   const runsOf = (mk) => { const r = []; for (let y = 0; y < H; y++) { const row = y * W; let x = 0; while (x < W) { if (mk[row + x]) { const s0 = x; while (x < W && mk[row + x]) x++; r.push(y, s0, x); } else x++; } } return Int32Array.from(r); };
-  const out = { hiCanvas: { o: hiO, n: hiN, hs }, regions, tc, titleBlock: tb, scale, oW: o.W, oH: o.H, nW: n.W, nH: n.H, dW: W, dH: H, ignoreRects, cloudRem: runsOf(remCloud.mask), cloudAdd: runsOf(addCloud.mask), newClouds: addCloud.boxes, moveRem: runsOf(movR), moveAdd: runsOf(movA), shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
+  const out = { hiCanvas: { o: hiO, n: hiN, hs }, regions, tc, titleBlock: tb, scale, oW: o.W, oH: o.H, nW: n.W, nH: n.H, dW: W, dH: H, ignoreRects, cloudRem: runsOf(remCloud.mask), cloudAdd: runsOf(addCloud.mask), newClouds: addCloud.boxes, remRuns: runsOf(rem), addRuns: runsOf(add), tiles, moveRem: runsOf(movR), moveAdd: runsOf(movA), shiftPx: [dy, dx], shiftPt: [dy / scale, dx / scale], ovScale: hs, ovShift: [dy * k, dx * k], identical: !nRem && !nAdd && !tc.length,
     grid: { a: grid, gw, gh, cw: cell / W, ch: cell / H }, overlayBase,
     oldFull: await toBlob(await shrink(cO, 2000)), newFull: await toBlob(await shrink(cN, 2000)), overlaySmall: await toBlob(await shrink(ov, 2000)) };
   cO = cN = null;
