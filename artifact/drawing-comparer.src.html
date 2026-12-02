@@ -803,6 +803,13 @@ function shiftGray(g, W, H, dy, dx) {
   for (let y = 0; y < H; y++) { const sy = y - dy; if (sy < 0 || sy >= H) continue; for (let x = 0; x < W; x++) { const sx = x - dx; if (sx >= 0 && sx < W) out[y * W + x] = g[sy * W + sx]; } }
   return out;
 }
+// Darkest value within r pixels (grey levels), used to see whether the other sheet has any dark linework nearby.
+function minFilter(g, W, H, r) {
+  const t = new Uint8Array(g.length), out = new Uint8Array(g.length);
+  for (let y = 0; y < H; y++) { const row = y * W; for (let x = 0; x < W; x++) { let m = 255; const a = Math.max(0, x - r), b = Math.min(W - 1, x + r); for (let k = a; k <= b; k++) if (g[row + k] < m) m = g[row + k]; t[row + x] = m; } }
+  for (let x = 0; x < W; x++) for (let y = 0; y < H; y++) { let m = 255; const a = Math.max(0, y - r), b = Math.min(H - 1, y + r); for (let k = a; k <= b; k++) if (t[k * W + x] < m) m = t[k * W + x]; out[y * W + x] = m; }
+  return out;
+}
 function dilate(m, W, H, r) {
   if (r <= 0) return m;
   const t = new Uint8Array(m.length), out = new Uint8Array(m.length);
@@ -1289,6 +1296,25 @@ function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = [], keep = nu
   if (boxes.length) {
     const halo = dilate(out, W, H, 3);
     for (let i = 0; i < out.length; i++) if (!out[i] && halo[i] && mask[i] && !stLong[i]) out[i] = 1;
+    // Any other piece lying wholly in a cloud's outline band (around its edge, never in its middle, where the changes
+    // are) and with no long straight line in it is a broken-off piece of that cloud.
+    const pad = 0.012, bands = boxes.map((b) => { const iw = (b.x1 - b.x0) * 0.2, ih = (b.y1 - b.y0) * 0.2;
+      return { o: { x0: (b.x0 - pad) * W, y0: (b.y0 - pad) * H, x1: (b.x1 + pad) * W, y1: (b.y1 + pad) * H }, i: { x0: (b.x0 + iw) * W, y0: (b.y0 + ih) * H, x1: (b.x1 - iw) * W, y1: (b.y1 - ih) * H } }; });
+    const seen = new Uint8Array(W * H), stk = new Int32Array(1 << 18), list = [];
+    for (const bd of bands) {
+      for (let y = Math.max(0, Math.floor(bd.o.y0)); y < Math.min(H, Math.ceil(bd.o.y1)); y++) for (let x = Math.max(0, Math.floor(bd.o.x0)); x < Math.min(W, Math.ceil(bd.o.x1)); x++) {
+        const s0 = y * W + x; if (!mask[s0] || out[s0] || seen[s0]) continue;
+        let sp = 0; stk[sp++] = s0; seen[s0] = 1; list.length = 0;
+        let x0 = W, y0 = H, x1 = 0, y1 = 0, straight = false, big = false;
+        while (sp) { const p = stk[--sp], py = (p / W) | 0, px = p - py * W; list.push(p); if (stLong[p]) straight = true;
+          if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+          if (list.length > 200000) { big = true; break; }
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const qy = py + dy, qx = px + dx; if (qy < 0 || qx < 0 || qy >= H || qx >= W) continue; const q = qy * W + qx; if (mask[q] && !out[q] && !seen[q]) { seen[q] = 1; if (sp < stk.length) stk[sp++] = q; } } }
+        if (big || straight) continue;
+        const inside = bands.some((b) => x0 >= b.o.x0 && x1 <= b.o.x1 && y0 >= b.o.y0 && y1 <= b.o.y1 && !(x1 >= b.i.x0 && x0 <= b.i.x1 && y1 >= b.i.y0 && y0 <= b.i.y1));
+        if (inside) for (const p of list) out[p] = 1;
+      }
+    }
   }
   return { mask: out, boxes };
 }
@@ -1390,8 +1416,14 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   for (const r of tb) { const x0 = Math.floor(r.x0 * W), y0 = Math.floor(r.y0 * H), x1 = Math.ceil(r.x1 * W), y1 = Math.ceil(r.y1 * H);
     for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) skip.fill(1, y * W + Math.max(0, x0), y * W + Math.min(W, x1)); }
   let nRem = 0, nAdd = 0;
-  for (let i = 0; i < rem.length; i++) { if (skip[i]) continue; if (inkA[i] && !dB[i]) { rem[i] = 1; nRem++; } if (inkB[i] && !dA[i]) { add[i] = 1; nAdd++; } }
-  dA = dB = null;
+  // Dark linework also counts as changed where the other sheet has only a light fill there (grey hatch, shaded rooms):
+  // the fill is ink too, but a wall or door drawn over it is not the same thing as the fill.
+  let mA = minFilter(a, W, H, tol), mB = minFilter(b, W, H, tol);
+  const onFill = (v, m) => v < 120 && m >= 160 && m - v >= 60;
+  for (let i = 0; i < rem.length; i++) { if (skip[i]) continue;
+    if (inkA[i] && (!dB[i] || onFill(a[i], mB[i]))) { rem[i] = 1; nRem++; }
+    if (inkB[i] && (!dA[i] || onFill(b[i], mA[i]))) { add[i] = 1; nAdd++; } }
+  dA = dB = mA = mB = null;
   stage("cleaning up the change map");
   // Text that reads the same and sits in the same place on both sheets is unchanged: clear it from the change masks.
   { const byStr = new Map(); for (const l of nLines) (byStr.get(l.str) || byStr.set(l.str, []).get(l.str)).push(l);
@@ -1635,13 +1667,43 @@ function snapToChanges(b, grid) {
       if (a[gy * gw + gx] >= 3) { n++; x0 = Math.min(x0, gx * cw); y0 = Math.min(y0, gy * ch); x1 = Math.max(x1, (gx + 1) * cw); y1 = Math.max(y1, (gy + 1) * ch); }
   return n ? { x0, y0, x1, y1 } : b;
 }
+// Changed areas: cells of the change grid joined across small gaps. A box grows to take in every area it touches, so it
+// always encloses the whole change; areas far bigger than the box (a large re-hatched zone) are left alone.
+function growToChanges(b, grid, lab) {
+  const { a, gw, gh, cw, ch } = grid;
+  if (!lab) return b;
+  const ids = new Set();
+  for (let gy = Math.max(0, Math.floor(b.y0 / ch)); gy < Math.min(gh, Math.ceil(b.y1 / ch)); gy++)
+    for (let gx = Math.max(0, Math.floor(b.x0 / cw)); gx < Math.min(gw, Math.ceil(b.x1 / cw)); gx++) { const v = lab.id[gy * gw + gx]; if (v && a[gy * gw + gx] >= 3) ids.add(v); }
+  let out = { ...b };
+  for (const v of ids) { const c = lab.box[v]; if (area(c) <= Math.max(0.15, 6 * area(b))) out = unionBox([out, c]); }
+  return out;
+}
+function changeAreas(grid) {
+  const { a, gw, gh, cw, ch } = grid, hot = new Uint8Array(gw * gh);
+  for (let i = 0; i < hot.length; i++) if (a[i] >= 3) hot[i] = 1;
+  const j = dilate(hot, gw, gh, 2), id = new Int32Array(gw * gh), box = [null];
+  let n = 0;
+  for (let s0 = 0; s0 < j.length; s0++) {
+    if (!j[s0] || id[s0]) continue;
+    n++; const q = [s0]; id[s0] = n; let x0 = gw, y0 = gh, x1 = -1, y1 = -1;
+    while (q.length) { const k = q.pop(), y = (k / gw) | 0, x = k - y * gw;
+      if (hot[k]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+      for (const [ny, nx] of [[y + 1, x], [y - 1, x], [y, x + 1], [y, x - 1]]) { if (ny < 0 || nx < 0 || ny >= gh || nx >= gw) continue; const m = ny * gw + nx; if (j[m] && !id[m]) { id[m] = n; q.push(m); } } }
+    box.push(x1 < 0 ? { x0: 0, y0: 0, x1: 0, y1: 0 } : { x0: x0 * cw, y0: y0 * ch, x1: (x1 + 1) * cw, y1: (y1 + 1) * ch });
+  }
+  return { id, box };
+}
 // Give every change its own box: from the exact text that changed, else its own region, else Claude's location snapped to the changes.
 function assignChangeBoxes(res) {
   const cmp = res.cmp, ch = res.review.changes, regs = Object.fromEntries(cmp.regions.map((r) => [r.id, r]));
   const uses = {}; for (const c of ch) if (c.region) uses[c.region] = (uses[c.region] || 0) + 1;
+  const lab = cmp.grid?.a ? changeAreas(cmp.grid) : null;
   for (const c of ch) {
     const reg = regs[c.region], hint = c.bbox ? padBox(c.bbox, 0.03) : null, d = c.description || "";
-    const cands = cmp.tc.filter((t) => [t.revised, t.previous].some((k) => k && k.length >= 3 && d.includes(k)));
+    // The changed text quoted in the description places the box (a longer note also with or without its number, in any letter case).
+    const D = d.toUpperCase().replace(/\s+/g, " "), bare = (k) => String(k || "").toUpperCase().replace(/\s+/g, " ").replace(/^\s*\d{1,2}[.)]\s*/, "").trim();
+    const cands = cmp.tc.filter((t) => [t.revised, t.previous].some((k) => k && bare(k).length >= 3 && (d.includes(k) || (bare(k).length >= 12 && D.includes(bare(k))))));
     const placed = cands.filter((t) => (reg && within(t, reg, 0.005)) || (hint && within(t, hint)));
     const pickT = placed.length ? placed : cands.length === 1 ? cands : [];
     let box = null;
@@ -1649,6 +1711,7 @@ function assignChangeBoxes(res) {
     if (!box && reg && uses[c.region] === 1) box = reg;
     if (!box && c.bbox) box = snapToChanges(c.bbox, cmp.grid);
     if (!box && reg) box = reg;
+    if (box) box = growToChanges(box, cmp.grid, lab);
     c.box = box ? padBox(box) : null;
   }
 }
