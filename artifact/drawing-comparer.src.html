@@ -544,10 +544,12 @@ async function readPacks() {
         for (let p = 0; p < doc.numPages; p++) {
           const page = await doc.getPage(p + 1);
           const { W, H } = pageSize(page);
-          const id = identify(await textLines(page), W, H);
+          const lines = await textLines(page);
+          const id = identify(lines, W, H);
           const tc = await renderPage(page, scaleForEdge(page, 520));
           const idx = S.sheets[pack].length;
           S.sheets[pack].push({ pack, index: idx, key: `${pack}:${idx}`, docId, pageNo: p, file: f.name, W, H,
+            tl: lines.map((l) => [l.str, (l.x0 + l.x1) / 2 / W, (l.y0 + l.y1) / 2 / H, l.x0 / W, l.y0 / H, l.x1 / W, l.y1 / H]),
             drawing_no: id.drawing_no, revision: id.revision, title: id.title, titleCands: id.titleCands || [], titleFromAI: false, hasText: id.hasText, discipline: guessDiscipline(id.drawing_no),
             consultant: "", project_name: "", project_number: "", sig: layoutSig(tc), thumbBlob: await toBlob(tc, "image/jpeg", 0.8) });
           S.sheets[pack][idx].thumb = URL.createObjectURL(S.sheets[pack][idx].thumbBlob);
@@ -1136,6 +1138,42 @@ function detectTitleBlock(ink, W, H) {
 }
 const inRects = (rects, x, y) => rects.some((r) => x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1);
 
+// Evidence of a title block (a box around its labels or repeated content) becomes the area to exclude: a full-height
+// column on the right, a full-width strip along the bottom, or a box to the bottom-right corner.
+function titleArea(b, kind) {
+  if (!b) return null;
+  if (b.y1 - b.y0 > 0.3 && b.x0 > 0.5) return { x0: Math.max(0, b.x0 - 0.02), y0: 0, x1: 1, y1: 1, kind: "column", src: kind };
+  if (b.x1 - b.x0 > 0.4 && b.y0 > 0.55) return { x0: 0, y0: Math.max(0, b.y0 - 0.02), x1: 1, y1: 1, kind: "strip", src: kind };
+  if (b.x0 > 0.4 || b.y0 > 0.55) return { x0: Math.max(0, b.x0 - 0.02), y0: Math.max(0, b.y0 - 0.02), x1: 1, y1: 1, kind: "box", src: kind };
+  return null;
+}
+// Title block labels: the usual field names, or any short capitalised label ending in a colon, near the right or bottom.
+const TB_WORDS = /^(DRAWN( BY)?|CHECKED( BY)?|APPROVED( BY)?|DESIGNED( BY)?|VERIFIED( BY)?|SCALE|DATE|REV\.?|REVISION|AMENDMENTS?|ISSUE|STATUS|DRAWING NO\.?|DRAW NO\.?|DWG NO\.?|DRAWING NUMBER|DRAWING TITLE|PROJECT NO\.?|PROJECT NUMBER|JOB NO\.?|SHEET( NO\.?)?|CLIENT)\s*:?$/i;
+const DATE_RE = /\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b/;
+function labelArea(lines) {
+  // lines: [str, cx, cy, x0, y0, x1, y1] as sheet fractions
+  const edge = (l) => l[1] > 0.5 || l[2] > 0.6;
+  const hits = lines.filter((l) => edge(l) && l[0].length <= 24 && (TB_WORDS.test(l[0].trim()) || /^[A-Z][A-Z .\/]{1,20}:$/.test(l[0].trim())));
+  if (hits.length < 3) return null;
+  const b = { x0: Math.min(...hits.map((l) => l[3])), y0: Math.min(...hits.map((l) => l[4])), x1: Math.max(...hits.map((l) => l[5])), y1: Math.max(...hits.map((l) => l[6])) };
+  // Revision rows sit above (or below) the revision header: dated lines in the same band are part of the title block.
+  for (const l of lines) if (DATE_RE.test(l[0]) && l[3] >= b.x0 - 0.03 && l[4] >= b.y0 - 0.15 && l[6] <= b.y1 + 0.15) { b.y0 = Math.min(b.y0, l[4]); b.y1 = Math.max(b.y1, l[6]); b.x0 = Math.min(b.x0, l[3]); }
+  return titleArea(b, "labels");
+}
+// Content repeated on most sheets of the same size in a pack (logo, address, labels, stamps) is the title block.
+function templateArea(sheet) {
+  if (!sheet?.tl) return null;
+  const peers = S.sheets[sheet.pack].filter((x) => x.tl && Math.abs(x.W - sheet.W) / sheet.W < 0.02 && Math.abs(x.H - sheet.H) / sheet.H < 0.02);
+  if (peers.length < 3) return null;
+  const key = (l) => `${l[0]}|${Math.round(l[1] * 100)}|${Math.round(l[2] * 100)}`;
+  const count = new Map();
+  for (const p of peers) for (const k of new Set(p.tl.map(key))) count.set(k, (count.get(k) || 0) + 1);
+  const need = Math.max(3, Math.ceil(peers.length * 0.6));
+  const rep = sheet.tl.filter((l) => (count.get(key(l)) || 0) >= need && (l[1] > 0.55 || l[2] > 0.6) && l[0].trim().length > 1);
+  if (rep.length < 3) return null;
+  return titleArea({ x0: Math.min(...rep.map((l) => l[3])), y0: Math.min(...rep.map((l) => l[4])), x1: Math.max(...rep.map((l) => l[5])), y1: Math.max(...rep.map((l) => l[6])) }, "repeated content");
+}
+
 // Revision clouds: closed, thin, scalloped outlines (rows near the top and bottom cross several arcs). A cloud must have
 // a revision tag (a short number or letter) next to it, or be large, so that scalloped symbols such as trees are kept.
 function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
@@ -1223,7 +1261,7 @@ function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
   }
   return { mask: out, boxes };
 }
-async function comparePages(oPage, nPage, maxRegions) {
+async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   const o = pageSize(oPage), n = pageSize(nPage);
   const scale = Math.min(170 / 72, 5200 / Math.max(o.W, o.H));
   let cO = await renderPage(oPage, scale), cN = await renderPage(nPage, scale);
@@ -1242,19 +1280,23 @@ async function comparePages(oPage, nPage, maxRegions) {
   // Detect on both sheets and combine, with a small margin, so a revision table that grew is still fully excluded.
   const oLines = await textLines(oPage), nLines = await textLines(nPage);
   const tb = [];
-  for (const r of [...detectTitleBlock(inkA, W, H), ...detectTitleBlock(inkB, W, H)]) {
+  for (const r of [...detectTitleBlock(inkA, W, H), ...detectTitleBlock(inkB, W, H)].map((x) => ({ ...x, src: "border lines" }))) {
     const same = tb.find((t) => t.kind === r.kind);
     if (same) { same.x0 = Math.min(same.x0, r.x0); same.y0 = Math.min(same.y0, r.y0); } else tb.push({ ...r });
   }
-  // Backup: no clear border lines, so find the title block from its labels.
-  if (!tb.length) {
-    const LBL = /^(DRAWN|DRAWN BY|CHECKED|APPROVED|DESIGNED|VERIFIED|SCALE|DATE|PROJECT|PROJECT NO\.?|DRAWING|DRAWING NO\.?|DRAWING NUMBER|DRAWING TITLE|DWG NO\.?|REV|REV\.|REVISION|ISSUE|STATUS|CLIENT|SHEET|JOB NO\.?|AMENDMENT)\b/i;
-    const hits = oLines.filter((l) => LBL.test(l.str.trim()) && (l.x0 / o.W > 0.45 || l.y0 / o.H > 0.6));
-    if (hits.length >= 3) {
-      const x0 = Math.max(0, Math.min(...hits.map((l) => l.x0)) / o.W - 0.02), y0 = Math.max(0, Math.min(...hits.map((l) => l.y0)) / o.H - 0.02);
-      if (x0 > 0.4 || y0 > 0.55) tb.push({ x0, y0, x1: 1, y1: 1, kind: "labels" });
-    }
+  // Labels and repeated content are always used as well, whatever the border lines found: every method's area is excluded.
+  const frac = (lines, LW, LH) => lines.map((l) => [l.str, (l.x0 + l.x1) / 2 / LW, (l.y0 + l.y1) / 2 / LH, l.x0 / LW, l.y0 / LH, l.x1 / LW, l.y1 / LH]);
+  for (const r of [labelArea(frac(oLines, o.W, o.H)), labelArea(frac(nLines, n.W, n.H)), ...extraTitle].filter(Boolean)) {
+    const same = tb.find((t) => t.kind === r.kind);
+    if (same) { same.x0 = Math.min(same.x0, r.x0); same.y0 = Math.min(same.y0, r.y0); } else tb.push({ ...r });
   }
+  // A column's left edge or a strip's top edge snaps out to the title block's own border line where there is one.
+  for (const r of tb) {
+    if (r.kind === "column") { let best = -1, bx = -1; for (let x = Math.floor(r.x0 * W); x >= Math.max(0, Math.floor((r.x0 - 0.06) * W)); x--) { let run = 0, top = 0; for (let y = 0; y < H; y++) { if (inkA[y * W + x]) { run++; if (run > top) top = run; } else run = 0; } if (top > best) { best = top; bx = x; } } if (best >= H * 0.4) r.x0 = Math.min(r.x0, bx / W); }
+    if (r.kind === "strip") { let best = -1, by = -1; for (let y = Math.floor(r.y0 * H); y >= Math.max(0, Math.floor((r.y0 - 0.06) * H)); y--) { let run = 0, top = 0; const row = y * W; for (let x = 0; x < W; x++) { if (inkA[row + x]) { run++; if (run > top) top = run; } else run = 0; } if (top > best) { best = top; by = y; } } if (best >= W * 0.4) r.y0 = Math.min(r.y0, by / H); }
+  }
+  if (tb.length) log(`${S.stageLabel || "Sheet"}: title block excluded (${[...new Set(tb.map((t) => t.src || "border lines"))].join(", ")}).`);
+  else log(`${S.stageLabel || "Sheet"}: no title block found; check the overlay.`);
   for (const r of tb) { if (r.kind !== "column") r.y0 = Math.max(0, r.y0 - 0.006); if (r.kind !== "strip") r.x0 = Math.max(0, r.x0 - 0.004); }
   const skip = new Uint8Array(W * H);
   for (const r of tb) { const x0 = Math.floor(r.x0 * W), y0 = Math.floor(r.y0 * H), x1 = Math.ceil(r.x1 * W), y1 = Math.ceil(r.y1 * H);
@@ -1374,9 +1416,11 @@ async function comparePages(oPage, nPage, maxRegions) {
   for (const r of tb) {
     const x = r.x0 * OW, y = r.y0 * OH, w = (r.x1 - r.x0) * OW, h = (r.y1 - r.y0) * OH;
     octx.fillStyle = "rgba(225,228,235,0.75)"; octx.fillRect(x, y, w, h);
-    octx.font = `bold ${fs}px Arial, sans-serif`; octx.fillStyle = "#58595B";
-    const label = "Title block (excluded from comparison)", tw = octx.measureText(label).width;
-    octx.fillText(label, r.kind === "column" ? x + 10 : x + Math.max(10, w - tw - 20), r.kind === "column" ? y + h / 2 : y + Math.min(h - 10, fs + 16));
+    const label = "Title block (excluded from comparison)";
+    let f = fs; octx.font = `bold ${f}px Arial, sans-serif`;
+    while (f > 10 && octx.measureText(label).width > w - 20) { f--; octx.font = `bold ${f}px Arial, sans-serif`; }
+    const tw = octx.measureText(label).width; octx.fillStyle = "#58595B";
+    octx.fillText(label, r.kind === "column" ? x + 10 : x + Math.max(10, w - tw - 20), r.kind === "column" ? y + h / 2 : y + Math.min(h - 10, f + 16));
   }
   const overlayBase = await snap(ov, 0.93);
   // Version for Claude, with the detected change regions boxed.
@@ -1766,7 +1810,7 @@ async function runComparison() {
         else { log(`${res.drawing_no}: new sheet.`); finish(); }
       } else {
         const oPage = await getPage(o.key), nPage = await getPage(n.key);
-        const cmp = await comparePages(oPage, nPage, maxRegions);
+        const cmp = await comparePages(oPage, nPage, maxRegions, [templateArea(o), templateArea(n)].filter(Boolean));
         if (cmp.identical) { res.status = "Unchanged"; res.review = { changes: [], overall_significance: "None", clarifications: [] }; log(`${res.drawing_no}: unchanged.`); finish(); }
         else {
           res.overlay = cmp.overlay; res.regions = cmp.regions; res.cmp = cmp;
