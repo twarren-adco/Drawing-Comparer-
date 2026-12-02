@@ -1176,14 +1176,22 @@ function templateArea(sheet) {
 
 // Revision clouds: closed, thin, scalloped outlines (rows near the top and bottom cross several arcs). A cloud must have
 // a revision tag (a short number or letter) next to it, or be large, so that scalloped symbols such as trees are kept.
-function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
+function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = [], keep = null) {
   const f = 2, w = Math.ceil(W / f), h = Math.ceil(H / f), m = new Uint8Array(w * h);
   // Revision clouds are made of arcs only. Straight runs (walls, steps, setout lines) longer than about 5 mm on the sheet
   // are taken out first, at full resolution, so linework touching a cloud can never be mistaken for part of it. Arc tops
   // stay well under that length.
-  const Ls = Math.round(Math.max(W, H) / 170), st = new Uint8Array(W * H);
-  for (let y = 0; y < H; y++) { const row = y * W; let run = 0; for (let x = 0; x <= W; x++) { if (x < W && mask[row + x]) run++; else { if (run >= Ls) st.fill(1, row + x - run, row + x); run = 0; } } }
-  for (let x = 0; x < W; x++) { let run = 0; for (let y = 0; y <= H; y++) { if (y < H && mask[y * W + x]) run++; else { if (run >= Ls) for (let k = y - run; k < y; k++) st[k * W + x] = 1; run = 0; } } }
+  const Ls = Math.round(Math.max(W, H) / 170), st = new Uint8Array(W * H), stLong = new Uint8Array(W * H);
+  const inkAt = (x, y) => x >= 0 && y >= 0 && x < W && y < H && mask[y * W + x];
+  const near = (x0, x1, y) => { for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) if (inkAt(x, y)) return true; return false; };
+  const nearV = (y0, y1, x) => { for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) if (inkAt(x, y)) return true; return false; };
+  // A horizontal run is an arc top when, a little above or below it, ink sits near both of its ends (the arc curving away).
+  const curvesH = (a, b, y) => { const len = b - a, d = Math.max(3, Math.round(len / 3)), e = Math.max(2, Math.round(len / 5));
+    for (const yy of [y + d, y - d]) if (near(a - e, a + e, yy) && near(b - e, b + e, yy)) return true; return false; };
+  const curvesV = (a, b, x) => { const len = b - a, d = Math.max(3, Math.round(len / 3)), e = Math.max(2, Math.round(len / 5));
+    for (const xx of [x + d, x - d]) if (nearV(a - e, a + e, xx) && nearV(b - e, b + e, xx)) return true; return false; };
+  for (let y = 0; y < H; y++) { const row = y * W; let run = 0; for (let x = 0; x <= W; x++) { if (x < W && mask[row + x]) run++; else { if (run >= Ls && (run >= Ls * 4 || !curvesH(x - run, x - 1, y))) st.fill(1, row + x - run, row + x); if (run >= Ls * 2) stLong.fill(1, row + x - run, row + x); run = 0; } } }
+  for (let x = 0; x < W; x++) { let run = 0; for (let y = 0; y <= H; y++) { if (y < H && mask[y * W + x]) run++; else { if (run >= Ls && (run >= Ls * 4 || !curvesV(y - run, y - 1, x))) for (let k = y - run; k < y; k++) st[k * W + x] = 1; if (run >= Ls * 2) for (let k = y - run; k < y; k++) stLong[k * W + x] = 1; run = 0; } } }
   for (let y = 0; y < H; y++) { const row = y * W, ry = Math.floor(y / f) * w; for (let x = 0; x < W; x++) if (mask[row + x] && !st[row + x]) m[ry + (x >> 1)] = 1; }
   // Text (tags and notes written against the cloud) is taken out first so it does not distort the outline's shape.
   for (const t of textRects) {
@@ -1235,7 +1243,14 @@ function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
     for (let x = x1 - bandCols + 1; x <= x1; x++) { tot++; if (runsCol(x) >= 3) multi++; }
     if (multi / tot < 0.2) continue;
     const box = { x0: x0 * f / W, y0: y0 * f / H, x1: (x1 + 1) * f / W, y1: (y1 + 1) * f / H };
-    if (!(hasTag(box) || Math.max(bw / w, bh / h) >= 0.05)) continue;
+    let encloses = false;
+    if (keep) {
+      const ix0 = Math.floor((x0 + bw * 0.25) * f), ix1 = Math.ceil((x1 - bw * 0.25) * f), iy0 = Math.floor((y0 + bh * 0.25) * f), iy1 = Math.ceil((y1 - bh * 0.25) * f);
+      let inner = 0, tot = 0;
+      for (let y = Math.max(0, iy0); y < Math.min(H, iy1); y += 2) for (let x = Math.max(0, ix0); x < Math.min(W, ix1); x += 2) { tot++; if (keep[y * W + x]) inner++; }
+      encloses = tot > 0 && inner / tot >= 0.01;
+    }
+    if (!(hasTag(box) || encloses)) continue;
     comp.cloud = true;
     boxes.push(box);
   }
@@ -1258,6 +1273,11 @@ function cloudParts(mask, W, H, hasTag, textRects = [], tagTexts = []) {
   for (const c of comps) if (c.cloud) {
     for (let y = c.y0 * f; y <= Math.min(H - 1, (c.y1 + 1) * f - 1); y++) for (let x = c.x0 * f; x <= Math.min(W - 1, (c.x1 + 1) * f - 1); x++)
       if (mask[y * W + x] && !st[y * W + x] && isCloud[lab[Math.floor(y / f) * w + (x >> 1)]]) out[y * W + x] = 1;
+  }
+  // Short pieces of the same outline left behind by the straight-line filter: ink touching the cloud, never long lines.
+  if (boxes.length) {
+    const halo = dilate(out, W, H, 3);
+    for (let i = 0; i < out.length; i++) if (!out[i] && halo[i] && mask[i] && !stLong[i]) out[i] = 1;
   }
   return { mask: out, boxes };
 }
@@ -1309,8 +1329,9 @@ async function comparePages(oPage, nPage, maxRegions, extraTitle = []) {
   const tagNear = (lines, LW, LH) => (bx) => lines.some((l) => /^([A-Z]?\d{1,2}|[A-Z])$/.test(l.str.trim()) && within({ x: (l.x0 + l.x1) / 2 / LW, y: (l.y0 + l.y1) / 2 / LH }, bx, 0.04));
   const rects = (lines, LW, LH) => lines.map((l) => [l.x0 / LW, l.y0 / LH, l.x1 / LW, l.y1 / LH]);
   const tagTexts = (lines, LW, LH) => lines.filter((l) => /^([A-Z]?\d{1,2}|[A-Z])$/.test(l.str.trim())).map((l) => ({ x: (l.x0 + l.x1) / 2 / LW, y: (l.y0 + l.y1) / 2 / LH }));
-  const remCloud = cloudParts(rem, W, H, tagNear(oLines, o.W, o.H), rects(oLines, o.W, o.H), tagTexts(oLines, o.W, o.H)),
-    addCloud = cloudParts(add, W, H, tagNear(nLines, n.W, n.H), rects(nLines, n.W, n.H), tagTexts(nLines, n.W, n.H));
+  const both = new Uint8Array(W * H); for (let i = 0; i < both.length; i++) both[i] = inkA[i] && inkB[i] ? 1 : 0;
+  const remCloud = cloudParts(rem, W, H, tagNear(oLines, o.W, o.H), rects(oLines, o.W, o.H), tagTexts(oLines, o.W, o.H), both),
+    addCloud = cloudParts(add, W, H, tagNear(nLines, n.W, n.H), rects(nLines, n.W, n.H), tagTexts(nLines, n.W, n.H), both);
   for (let i = 0; i < rem.length; i++) { if (remCloud.mask[i] && rem[i]) { rem[i] = 0; nRem--; } if (addCloud.mask[i] && add[i]) { add[i] = 0; nAdd--; } }
   const nearCloud = (c, boxes, m) => boxes.some((b) => within(c, b, m));
   const tc = textChanges(oLines, nLines, o.W, o.H, n.W, n.H)
